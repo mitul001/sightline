@@ -134,8 +134,36 @@ body.big{overflow:hidden}
 @media(max-width:1120px){#hint{top:70px}#hint.low{top:auto;bottom:76px}}
 @media(max-width:900px){#hint{top:53px;font-size:13px;padding:7px 12px}#hint.low{bottom:57px}}
 @media(max-height:460px) and (orientation:landscape){#hint{top:6px}#hint.low{bottom:59px}}
-@media(prefers-reduced-motion:no-preference){
- .camera #mark{transition:left .10s linear,top .10s linear}
- [data-lock="ready"] #goal{animation:lock .26s ease-out}
- @keyframes lock{from{scale:1.06}to{scale:1}}
+
+.shotbar{display:flex;align-items:center;gap:8px;margin-top:10px}
+.shotbar button{background:var(--panel);border:1px solid var(--edge);gap:7px}
+.shotbar svg{width:17px;height:17px}
+#tips i,#pin{color:var(--lime)}
+#pin{margin-right:auto;display:flex;align-items:center;gap:7px;font-size:14px;font-weight:550}
+#pin:before{content:"";display:block;width:7px;height:7px;border-radius:50%;background:currentColor}
+#mark{width:12px;height:12px;border:2px solid white;border-radius:50%;background:#10111288}
+#mark:after{display:none}
+#goal{background:transparent}
+#goal span{width:5px;height:5px}
+.camera #mark,.camera #trail{display:none}
+.camera #goal span{display:block}
+.big .shotbar{padding:0 14px}
+.dock{padding-top:10px}
+#content .tip{padding:15px 0;border-bottom:1px solid var(--edge)}
+#content .tip:last-child{border:0;padding-bottom:0}
+#content .tip h3{margin:0;color:var(--lime);font-size:16px}
+#content .tip p{color:#d0d1d2;margin-top:6px}
+#content .tipPhoto{height:auto;width:auto;max-height:21vh;margin:12px auto 0;display:block;border:none;background:none;border-radius:10px}
+@media(max-width:520px){
+ .shotbar{gap:5px}.shotbar button{font-size:13px;padding:0 9px;gap:5px}
+ #pin{font-size:12px;gap:5px}
+ .big .shotbar{padding:0 10px}
+}
+@media(max-width:375px){.shotbar i{display:none}}
+@media(max-width:340px){#pin:before{display:none}.shotbar button{padding:0 6px}}
+@media(max-height:480px) and (orientation:landscape){
+ .big .shotbar{margin:0;padding:6px 2px;flex-direction:column;justify-content:center;width:92px}
+ .big #pin{margin:0;display:block;text-align:center}
+ .big #pin:before,.big .shotbar i{display:none}
+ .big .shotbar button{padding:6px;font-size:13px}
 }

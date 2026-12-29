@@ -4,7 +4,7 @@
 <title>Sightline — Camera Coach</title>
 <meta name="theme-color" content="#101112"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head><body>
 <header><div class="wrap">
 <h1><img src="icon.svg" alt="">Sightline</h1>
@@ -29,6 +29,11 @@
 <button id="grid" aria-label="Toggle grid" aria-pressed="true"><i data-i="grid"></i></button>
 <button id="expand" aria-label="Expand viewfinder"><i data-i="expand"></i></button></div>
 <button id="quick" hidden aria-label="Auto frame"><i data-i="focus"></i></button><div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
+</div>
+<div class="shotbar">
+<span id="pin">Shot locked</span>
+<button id="tips"><i data-i="spark"></i>Photo tips</button>
+<button id="newshot"><i data-i="reset"></i><span>Find new shot</span></button>
 </div>
 <div class="dock">
 <button class="primary" id="start" aria-label="Open camera"><i data-i="camera"></i><span><span class="wide">Open </span>camera</span></button>
@@ -66,5 +71,5 @@
 </main>
 <div role="status" id="toast" hidden></div>
 <dialog><div class="row"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
-<script src="icons.js"></script><script src="vision.js?v=2"></script><script src="app.js?v=2"></script>
+<script src="icons.js"></script><script src="vision.js?v=3"></script><script src="app.js?v=3"></script>
 </body></html>
