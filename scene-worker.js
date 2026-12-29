@@ -1,5 +1,5 @@
 // Model loading and inference stay off the camera UI thread.
-importScripts('./landscape.js?v=5.1')
+importScripts('./landscape.js?v=6')
 const cdn='https://cdn.jsdelivr.net/npm/'
 const wasm=cdn+'@tensorflow/tfjs-backend-wasm@4.22.0/dist/'
 const hub='https://tfhub.dev/tensorflow/tfjs-model/deeplab/ade20k/1/quantized/1/1/'

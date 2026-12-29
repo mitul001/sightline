@@ -197,3 +197,28 @@ dialog .pair img{width:100%;max-height:160px;object-fit:cover;margin:0;border-ra
 dialog .pair button.practice{flex-direction:column;padding:6px 6px 12px;gap:10px}
 @media(max-width:450px){#quick button{padding:0 7px;font-size:13px}#quickAI i{display:none}.sceneResult .tipPhoto{max-height:22svh}#quick #hint{gap:3px}}
 @media(max-width:358px){#quickAI i,#quick #hint i{display:none}.comp h2{font-size:15px}#auto span{display:none}#auto i{display:flex}.controls #status{font-size:12px}}
+
+/* Camera locks are tied to the original scene. Show its reference even when
+   the projected square has passed the edge of the live video. */
+#returnGuide,#pinnedView,#pinAuto,.pinned #zooms,.pinned #quickAI,.pinned #quickScene,
+.pinned .coach .pair,.pinned .coach .note,.pinned .comp .choices,.pinned #auto{display:none}
+.pinned #pinnedView{display:flex;align-items:center;gap:7px;color:#d2d4d1;font-size:13px}
+#memory{width:46px;height:52px;object-fit:contain;border-radius:4px;background:#08090a}
+.camera #newshot{color:var(--lime);padding:0 10px;background:#273025}
+.camera #newshot:disabled{background:none}
+.pinned #frame{cursor:default}
+.pinned #quick #hint{font-size:16px;font-weight:600}
+.pinned #quick #hint i svg{width:21px}
+.returning #box{color:#ffcf80;border-color:#ffcf80;box-shadow:0 0 0 200vmax #05080b33}
+.returning #returnGuide{position:absolute;display:flex;align-items:center;gap:8px;z-index:2;left:50%;top:16px;transform:translateX(-50%);background:#101112e8;color:#ffdc9d;font-size:15px;font-weight:600;padding:10px 15px;border-radius:24px;white-space:nowrap;pointer-events:none}
+#returnIcon,#hint i{display:flex}
+.returning #quick #hint{color:#ffdc9d}
+.returning #live #snap{outline-color:#888}
+.camera.choosing #quick #pinAuto{display:flex}
+.camera.choosing #quick #hint{font-weight:600}
+@media(max-width:430px){.camera.choosing #quick #hint i{display:none}.camera.choosing #quick{gap:4px}.camera.choosing #quick button{padding:0 6px}}
+@media(max-width:360px){.camera.choosing #quick #hint,#pinnedView span{display:none}.camera #newshot{padding:0 5px}}
+@media(orientation:landscape) and (max-height:530px){.pinned #pinnedView{flex-direction:column}}
+
+@media(orientation:portrait){.big.camera .under{min-height:66px}}
+.pinned.returning #quick #hint i{display:none}

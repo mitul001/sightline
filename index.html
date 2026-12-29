@@ -4,7 +4,7 @@
 <title>Sightline — Camera Coach</title><meta name="theme-color" content="#101112">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="referrer" content="no-referrer">
 <link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=5.1">
+<link rel="stylesheet" href="style.css?v=6">
 </head><body>
 <header><div class="wrap">
 <h1><img src="icon.svg" alt="">Sightline</h1><div class="spacer"></div>
@@ -22,7 +22,7 @@
 <button id="level" aria-label="Show level" aria-pressed="false"><i data-i="level"></i></button>
 <button id="expand" aria-label="Expand viewfinder"><i data-i="expand"></i></button>
 </div>
-<div id="stage"><div id="countdown" hidden role="status"></div>
+<div id="stage"><div id="returnGuide"><i id="returnIcon"></i><span id="returnLabel"></span></div><div id="countdown" hidden role="status"></div>
 <div id="frame">
 <img src="peak.jpg" id="sample" alt="Hiker above a mountain lake">
 <video playsinline muted autoplay hidden></video>
@@ -30,9 +30,10 @@
 <div id="spirit" hidden><span></span><output></output></div>
 </div>
 </div>
-<div id="quick"><button id="quickAI"><i data-i="spark"></i>AI frame</button><button id="quickScene">Scene AI</button><div id="hint"><i></i><span></span></div><button id="adjust" aria-label="Camera controls"><i data-i="settings"></i></button></div>
+<div id="quick"><button id="pinAuto">Auto</button><button id="quickAI"><i data-i="spark"></i>AI frame</button><button id="quickScene">Scene AI</button><div id="hint"><i></i><span></span></div><button id="adjust" aria-label="Camera controls"><i data-i="settings"></i></button></div>
 <div class="under">
 <button id="newshot" title="Clear the shot and pick a new subject"><i data-i="reset"></i><span>New shot</span></button>
+<div id="pinnedView"><canvas id="memory" role="img" aria-label="Original locked view"></canvas><span>Original</span></div>
 <div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
 <button id="tips"><i data-i="bulb"></i>Photo tips</button>
 </div>
@@ -69,5 +70,5 @@
 </main>
 <div role="status" id="toast" hidden></div>
 <dialog><div class="row"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
-<script src="icons.js?v=5.1"></script><script src="vision.js?v=5.1"></script><script src="scout.js?v=5.1"></script><script src="landscape.js?v=5.1"></script><script src="app.js?v=5.1"></script>
+<script src="icons.js?v=6"></script><script src="vision.js?v=6"></script><script src="scout.js?v=6"></script><script src="landscape.js?v=6"></script><script src="anchor.js?v=6"></script><script src="app.js?v=6"></script>
 </body></html>

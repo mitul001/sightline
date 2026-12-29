@@ -122,3 +122,52 @@ assert.equal(rankFrames(coast.map((p,i)=>({...p,score:[5.5,5.54,5.58][i]}))),0)
 mask.fill(17,0,120*65);mask.fill(22,120*65)
 assert.equal(summarize(mask,120,90,pixels).name,'Mountain waterside')
 console.log('Scene labels, palm protection, skyline, aspect ratios, aesthetic ranking and fallback passed')
+
+// A repeatable, textured scene. Moving the viewport to the right must move
+// the pinned landmark left. Losing sight of it must not replace the reference.
+const {pinView,locateView,returnHint,cameraAxes}=vm.runInNewContext(
+ fs.readFileSync('vision.js','utf8')+'\n'+fs.readFileSync('anchor.js','utf8')+';({pinView,locateView,returnHint,cameraAxes})')
+function scenePan(dx,dy,brightness=0){
+ const rgba=new Uint8ClampedArray(108*192*4)
+ for(let y=0;y<192;y++)for(let x=0;x<108;x++){
+   const u=x+dx,v=y+dy,i=(y*108+x)*4
+   const a=Math.sin(u*31.5+v*7.4)*1935.25
+   const light=25+Math.round((a-Math.floor(a))*175)+brightness
+   rgba[i]=rgba[i+1]=rgba[i+2]=light;rgba[i+3]=255
+ }
+ return [rgba,108,192]
+}
+const pinnedRect={x:.12,y:.26,width:.76,height:.76*108/192}
+const ref=scenePan(0,0)
+ref.pose=cameraAxes(0,90,0)
+const pin=pinView(ref,pinnedRect),original=pin.features
+const move=locateView(pin,scenePan(9,-8,12))
+assert.ok(pin.visible&&Math.abs(move.x-pinnedRect.x+9/108)<.005)
+assert.ok(Math.abs(move.y-pinnedRect.y-8/192)<.005)
+assert.equal(move.width,pinnedRect.width)
+assert.ok(locateView(pin,scenePan(32,0)).x<0)
+assert.equal(pin.visible,false)
+assert.equal(returnHint(pin,null).dir,'left')
+const blank=[new Uint8ClampedArray(108*192*4),108,192]
+for(let i=0;i<15;i++)assert.equal(locateView(pin,blank),null)
+// The periodic texture here repeats along an edge. It must not reacquire.
+assert.equal(locateView(pin,scenePan(900,61)),null)
+const unrelated=scenePan(0,0)
+let seed=1423
+for(let i=0;i<unrelated[0].length;i++){
+ seed=(1664525*seed+1013904223)>>>0
+ unrelated[0][i]=seed>>>24
+}
+assert.equal(locateView(pin,unrelated),null)
+assert.equal(locateView(pin,[blank[0],192,108]),null)
+assert.ok(pin.missing&&!pin.visible)
+assert.equal(returnHint(pin,cameraAxes(330,90,0)).dir,'left')
+assert.equal(returnHint(pin,cameraAxes(30,90,0)).dir,'right')
+assert.equal(returnHint(pin,cameraAxes(0,90,0)),null)
+const recovered=locateView(pin,ref)
+assert.ok(pin.visible&&!pin.missing)
+assert.equal(pin.features,original)
+assert.equal(recovered.x,pinnedRect.x)
+assert.equal(recovered.y,pinnedRect.y)
+assert.equal(locateView(pinView(blank,pinnedRect),ref),null)
+console.log('Scene pin, pan, exposure shift, offscreen, orientation, unrelated views and reacquisition passed')

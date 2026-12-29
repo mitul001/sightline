@@ -1,5 +1,5 @@
-const cacheName='sightline-5.1'
-const assets=['./','./index.html','./landscape.js?v=5.1','./scene-worker.js?v=5.1','./app.js?v=5.1','./vision.js?v=5.1','./style.css?v=5.1','./scout.js?v=5.1','./icons.js?v=5.1','./icon.png','./icon.svg','./peak.jpg','./palm.jpg','./app.webmanifest']
+const cacheName='sightline-6'
+const assets=['./','./index.html','./landscape.js?v=6','./scene-worker.js?v=6','./anchor.js?v=6','./app.js?v=6','./vision.js?v=6','./style.css?v=6','./scout.js?v=6','./icons.js?v=6','./icon.png','./icon.svg','./peak.jpg','./palm.jpg','./app.webmanifest']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))

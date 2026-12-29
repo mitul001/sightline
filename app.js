@@ -16,18 +16,20 @@ $('#close').onclick=()=>dlg.close()
 dlg.onclose=()=>{stopScan();if(saveURL)URL.revokeObjectURL(saveURL);saveURL=null;content.replaceChildren()}
 dlg.onclick=e=>{if(e.target===dlg&& !inside(e,dlg.getBoundingClientRect()))dlg.close()}
 function inside(e,r){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
-let lockStart=null,locked=false
-function clearLock(){lockStart=null;locked=false}
+let locked=false
+function clearLock(){locked=false}
 function cue(el,symbol,angle){
  if(el.dataset.current!==symbol){icon(el,symbol);el.dataset.current=symbol}
  el.style.transform='rotate('+angle+'deg)'
 }
 function read(){
- const scale=128/Math.max(w,h)
+ const scale=(stream?192:128)/Math.max(w,h)
  const a=Math.max(24,Math.round(w*scale)),b=Math.max(24,Math.round(h*scale))
  if(buf.width!==a||buf.height!==b){buf.width=a;buf.height=b}
  ctx.drawImage(source,0,0,a,b)
- return [ctx.getImageData(0,0,a,b).data,a,b]
+ const raw=[ctx.getImageData(0,0,a,b).data,a,b]
+ if(stream)raw.pose=axes
+ return raw
 }
 function histogram(raw=read()){
  const [d,a,b]=raw,bins=new Uint16Array(80),gain=2**ev
@@ -44,6 +46,57 @@ function histogram(raw=read()){
 }
 const labels=['Wide','Balanced','Tight'],ruleNames={thirds:'Thirds',center:'Center',golden:'Golden'}
 const box=$('#box')
+let axes=null,nextZoom=1
+function orientation(e){
+ if(!stream||![e.alpha,e.beta,e.gamma].every(Number.isFinite))return
+ axes=cameraAxes(e.alpha,e.beta,e.gamma,screen.orientation?.angle??window.orientation??0,facing==='user')
+}
+function pinned(){return !!(stream&&shot?.pin)}
+function requireReset(){
+ if(!pinned())return false
+ notice('Tap Reset to choose a different view')
+ return true
+}
+function syncLock(){
+ const on=pinned()
+ document.body.classList.toggle('pinned',on)
+ document.body.classList.toggle('choosing',!!stream&&!shot&&!scanAfter)
+ for(const id of ['ratio','flip','ai','scene','auto','quickAI','quickScene'])$('#'+id).disabled=on
+ for(const b of all('aside [data-view]'))b.disabled=on
+ $('#newshot span').textContent=stream?'Reset':'New shot'
+ $('#newshot').title=stream?'Reset the locked view':'Clear the shot and pick a new subject'
+ $('#snap').disabled=!!stream&&(!on||!shot.pin.visible)
+ $('#tips').disabled=on&&!shot.pin.visible
+}
+function rememberView(raw){
+ const [d,a,b]=raw,pin=pinView(raw,crop)
+ shot.pin=pin
+ const canvas=$('#memory')
+ const r=pin.base
+ canvas.width=a;canvas.height=b
+ const c=canvas.getContext('2d')
+ c.putImageData(new ImageData(d,a,b),0,0)
+ c.strokeStyle='#c1fb65';c.lineWidth=2
+ c.strokeRect(r.x*a+1,r.y*b+1,r.width*a-2,r.height*b-2)
+ if(pin.features.length<4){pin.missing=true;pin.visible=false}
+}
+function trackView(raw){
+ const pin=shot.pin
+ const r=locateView(pin,raw)
+ if(!pin.pose&&axes&&pin.visible&&Math.abs(pin.dx)+Math.abs(pin.dy)<.025)pin.pose=axes
+ if(r){
+   outline=crop=r
+   point={x:subject.p.x+pin.dx,y:subject.p.y+pin.dy}
+ }
+ shot.lost=pin.missing
+ if(!pin.visible&&countJob)cancelTimer()
+ renderOverlay()
+ guide()
+ if(!document.body.classList.contains('big')&&pin.visible&&performance.now()-lastMeter>450){
+   histogram(raw);lastMeter=performance.now()
+ }
+}
+
 let subject,plan,outline,choice=1,version=0,scene,levelOn=false,drag=null,viewMoving=false,scanID=0
 function setText(s,t){if($(s).textContent!==t)$(s).textContent=t}
 function imageCanvas(src,rect,max=640){
@@ -70,12 +123,12 @@ function renderOverlay(){
  frame.style.width=width+'px';frame.style.height=width*h/w+'px'
  // The box stays in screen coordinates. Only the underlying image moves.
  Object.assign(source.style,{width:100*zoom+'%',height:100*zoom+'%',left:100*(outline.x-crop.x*zoom)+'%',top:100*(outline.y-crop.y*zoom)+'%',filter:'brightness('+2**ev+')'})
- box.hidden=!shot
+ box.hidden=!shot||!!(shot.pin?.missing&&shot.pin.misses!==1)
  Object.assign(box.style,{left:outline.x*100+'%',top:outline.y*100+'%',width:outline.width*100+'%',height:outline.height*100+'%'})
  $('#lines').hidden=!grid
  $('#grid').setAttribute('aria-pressed',grid)
  $('#lines').className=mode;$('#lines').style.setProperty('--g',mode==='thirds'?'33.3333%':'38.2%')
- $('#aimpoint').hidden=!!subject?.landscape||!stream||!target||shot?.lost
+ $('#aimpoint').hidden=pinned()||!!subject?.landscape||!stream||!target||shot?.lost
  if(target){$('#aimpoint').style.left=100*target.x+'%';$('#aimpoint').style.top=100*target.y+'%'}
 }
 function update(){
@@ -88,10 +141,12 @@ function update(){
  $('aside').inert=document.body.classList.contains('big')
  $('header').inert=document.body.classList.contains('big')
  for(const btn of all('[data-z]')){
-   btn.classList.toggle('active',zoom===+btn.dataset.z)
-   btn.setAttribute('aria-pressed',zoom===+btn.dataset.z)
-   btn.disabled=!shot
+   const currentZoom=stream?nextZoom:zoom
+   btn.classList.toggle('active',currentZoom===+btn.dataset.z)
+   btn.setAttribute('aria-pressed',currentZoom===+btn.dataset.z)
+   btn.disabled=stream?pinned():!shot
  }
+ syncLock()
  if(!stream&&!drag)histogram()
  guide()
 }
@@ -100,42 +155,51 @@ function guide(){
  let head='Pick a subject',why='Tap a detail in the image or let Auto frame choose a subject.',symbol='focus',angle=0
  if(!shot){
    clearLock()
+   if(stream){head='Tap to lock';why='Tap a detail, choose Auto, or pick an AI frame.'}
    if(scanAfter){head='Finding a frame';why='Hold the camera still for a moment.'}
+ }else if(pinned()){
+   const pin=shot.pin
+   locked=pin.visible
+   $('#snap').disabled=!pin.visible
+   $('#tips').disabled=!pin.visible
+   document.body.classList.toggle('returning',!pin.visible)
+   if(pin.visible){
+     head='View locked';symbol='lock'
+     why='Move your phone and the frame stays with this scene. Tap Reset to choose again.'
+   }else{
+     const hint=returnHint(pin,axes)
+     const rotated=pin.w!==Math.max(24,Math.round(192*w/Math.max(w,h)))||pin.h!==Math.max(24,Math.round(192*h/Math.max(w,h)))
+     head=rotated?'Rotate back':pin.features.length<4?'Reset for detail':hint?'Pan '+hint.dir:'Find original view'
+     why=rotated?'Return to the original phone orientation.':pin.features.length<4?'Too little detail to track. Tap Reset, then aim at a clear edge or texture.':'Match the saved preview. The shutter unlocks when the original frame is back in view.'
+     if(hint&&!rotated){symbol='arrow';angle=hint.angle}
+   }
+   setText('#returnLabel',head)
+   cue($('#returnIcon'),symbol,angle)
  }else if(subject?.landscape){
    clearLock();symbol='scenery'
-   head=stream?'Scene locked':subject.landscape.report.name
+   head=subject.landscape.report.name
    why=sceneAdvice(subject.landscape.report,plan.proposals[choice],viewMoving)
- }else if(shot.lost){
-   clearLock();head='Align by eye';why='Tracking paused. Your frame stays fixed until you choose New shot.'
  }else{
-   const aimAt=aim(project(point,crop),target,ratio,!!stream,locked)
-   if(shot.misses||!aimAt.close)clearLock()
-   else{lockStart??=performance.now();locked=!stream||performance.now()-lockStart>=400}
-   if(shot.misses||stream&&aimAt.close&&!locked){head='Hold steady';why='Keep your subject in place for a moment.'}
-   else if(stream&&!locked){
-     head='Move '+aimAt.dir;symbol='arrow';angle=aimAt.angle
-     why='Follow the arrow until your subject reaches the green dot. The box stays fixed.'
-   }else{
-     head=stream?'Ready to shoot':viewMoving?'Custom crop':labels[choice]+' frame';symbol='check'
-     why=stream?'Press the shutter to capture the area inside the box.':'Drag the photo to adjust the crop. Only the area inside the box will be saved.'
-     if(!viewMoving&&!stream&&subject.label)why='Framed around '+article(subject.label)+'. Drag to fine-tune the crop or compare the other views.'
-   }
+   locked=true;symbol='check'
+   head=viewMoving?'Custom crop':labels[choice]+' frame'
+   why='Drag the photo to adjust the crop. Only the area inside the box will be saved.'
+   if(!viewMoving&&subject.label)why='Framed around '+article(subject.label)+'. Drag to fine-tune the crop or compare the other views.'
  }
- const pin=shot?'Locked':'Unlocked'
+ const pin=pinned()?'Pinned':shot?'Locked':'Unlocked'
  if($('#pin').dataset.state!==pin){
    $('#pin').dataset.state=pin;$('#pin').innerHTML='<i></i>'+pin
    icon($('#pin i'),shot?'lock':'focus')
  }
  document.body.dataset.ready=String(locked)
- setText('#action',head);setText('#why',why);setText('#hint span',head)
+ setText('#action',head);setText('#why',why);setText('#hint span',pinned()&&!shot.pin.visible?'Match the original view':head)
  cue($('#direction'),symbol,angle);cue($('#hint i'),symbol,angle)
- $('#hint').hidden=!prefs.guide
+ $('#hint').hidden=!prefs.guide&&!pinned()
  setText('#auto span',shot&&(viewMoving||choice!==plan.pick)?'Reset crop':'Auto frame')
  $('#newshot').disabled=!shot&&!scanAfter
 }
 function article(label){return (/^[aeiou]/i.test(label)?'an ':'a ')+label}
 function choose(i){
- if(!plan)return
+ if(!plan||pinned())return
  choice=i;outline={...plan.proposals[i].rect};crop={...outline}
  zoom=1;viewMoving=false;clearLock()
  // Preserve a protected subject if the ideal intersection cannot fit.
@@ -157,27 +221,39 @@ function choose(i){
  update()
 }
 function rebuild(index){
- if(!subject)return
+ if(!subject||pinned())return
  plan=subject.landscape?scenePlan(subject.landscape):planFrames(scene,w/h,ratio,subject,mode)
  const i=index??plan.pick
  drawPreviews($('aside'),source,plan.proposals,i)
  choose(i)
 }
-function installShot(info,raw=read(),index,reference=raw){
+function installShot(info,raw=read(),index){
+ if(requireReset())return
  scanAfter=0
- scene=raw
- subject=info
- point={...info.p}
- shot={rawPoint:{...point},position:point,ref:stream&&!info.landscape?patch(...reference,point):null,misses:0,lost:false}
+ scene=raw;subject=info;point={...info.p}
+ shot={misses:0,lost:false}
  rebuild(index)
+ if(stream){
+   if(nextZoom>1){
+     const width=crop.width/nextZoom,height=crop.height/nextZoom
+     const center=info.landscape?{x:crop.x+crop.width/2,y:crop.y+crop.height/2}:info.p
+     outline=crop={x:clamp(center.x-width/2,0,1-width),y:clamp(center.y-height/2,0,1-height),width,height}
+   }
+   rememberView(raw)
+   update()
+   if(!shot.pin.visible)notice('Reset and aim at more detail')
+ }
 }
 function autoPick(){
  const raw=read(),p=source===sample?{x:.596,y:.579}:salient(...raw)
  installShot({p:p||middle(),neutral:!p},raw)
- if(!p&&stream){shot.lost=true;guide()}
+
 }
 function clearShot(){
  scanAfter=0;subject=point=shot=target=plan=null
+ document.body.classList.remove('returning')
+ $('#memory').width=1
+ nextZoom=1
  crop=outline={...whole};zoom=1;viewMoving=false;clearLock()
  for(const b of all('aside [data-view]')){
    b.classList.remove('active');b.setAttribute('aria-pressed',false)
@@ -186,31 +262,32 @@ function clearShot(){
  update()
 }
 $('#newshot').onclick=()=>{
- cancelTimer()
+ cancelTimer();scanID++;stopScan();drag=null
  clearShot()
- notice('Tap a subject, or choose AI frame or Scene AI')
+ notice(stream?'Tap a spot, Auto or AI to lock a new view':'Tap a subject, or choose AI frame or Scene AI')
 }
+$('#pinAuto').onclick=()=>{if(stream&&!shot)autoPick()}
 $('#auto').onclick=()=>{
+ if(requireReset())return
  if(!shot){autoPick();return}
  if(!viewMoving&&choice===plan.pick){notice('Suggested crop already applied');return}
  choose(plan.pick)
 }
-all('aside [data-view]').forEach(b=>b.onclick=()=>{if(!plan)autoPick();choose(+b.dataset.view)})
+all('aside [data-view]').forEach(b=>b.onclick=()=>{
+ if(requireReset())return
+ if(stream&&!plan){const raw=read();installShot({p:salient(...raw)||middle()},raw,+b.dataset.view);return}
+ if(!plan)autoPick()
+ choose(+b.dataset.view)
+})
 function analyze(){
- if(scanAfter&&performance.now()>=scanAfter){autoPick();return}
- if(shot&&subject?.landscape&&!document.body.classList.contains('big')){
-   if(performance.now()-lastMeter>500){histogram();lastMeter=performance.now()}
-   return
- }
- if(!shot||shot.lost||!shot.ref||drag)return
- const raw=read()
- followShot(shot,raw)
- guide()
- if(!document.body.classList.contains('big'))histogram(raw)
+ if(scanAfter&&performance.now()>=scanAfter&&!drag){autoPick();return}
+ if(pinned())trackView(read())
 }
 function schedule(){
  clearInterval(loop)
- if(stream)loop=setInterval(()=>{if(!dlg.open&&!document.hidden&&video.readyState>=2&&!quiet)analyze()},prefs.power?400:140)
+ if(stream)loop=setInterval(()=>{
+   if(!dlg.open&&!document.hidden&&video.readyState>=2&&!quiet)analyze()
+ },prefs.power?160:65)
 }
 function init(src,label){
  version++;scanID++;drag=null
@@ -225,11 +302,13 @@ function init(src,label){
  document.body.classList.toggle('camera',!!stream)
  $('.dock').hidden=!!stream;$('#live').hidden=!stream;$('#delay').hidden=!stream
  ev=0;stopLevel();clearShot()
- if(stream){scanAfter=performance.now()+650;guide()}
+ if(stream){scanAfter=performance.now()+900;syncLock();guide()}
  else autoPick()
  schedule()
 }
 function zoomTo(z){
+ if(requireReset())return
+ if(stream){nextZoom=z;update();notice(z+'× for the next frame');return}
  if(!shot)return
  const c={x:crop.x+crop.width*.5,y:crop.y+crop.height*.5}
  zoom=z
@@ -242,11 +321,12 @@ $('#grid').onclick=()=>{grid=!grid;update()}
 $('#expand').onclick=()=>{document.body.classList.toggle('big');update()}
 document.onkeydown=e=>{if(e.key==='Escape'&&!dlg.open){document.body.classList.remove('big');update()}}
 $('#ratio').onclick=()=>{
+ if(requireReset())return
  const ratios=[['1:1',1],['3:4',.75],['4:3',4/3],['9:16',9/16],['16:9',16/9],['Original',w/h]]
  modal('Aspect ratio',ratios.map(([l],i)=>'<button data-r="'+i+'">'+l+'</button>').join('')+'<p>Changes the output shape and resets the crop. Use Wide at the original ratio to include the entire image.</p>')
  all('[data-r]').forEach(b=>b.onclick=()=>{
    const [label,num]=ratios[b.dataset.r];ratio=num;setText('#ratio',label)
-   if(label==='Original'){if(!plan)autoPick();rebuild(0)}else rebuild()
+   if(!stream){if(label==='Original'){if(!plan)autoPick();rebuild(0)}else rebuild()}
    dlg.close()
  })
 }
@@ -258,7 +338,7 @@ function setLight(v){
 $('#light').oninput=e=>setLight(e.target.value)
 $('#zero').onclick=()=>setLight(0)
 frame.onpointerdown=e=>{
- if(!w||!e.isPrimary||countJob)return
+ if(!w||!e.isPrimary||countJob||requireReset())return
  frame.setPointerCapture(e.pointerId)
  drag={x:e.clientX,y:e.clientY,rect:frame.getBoundingClientRect(),r:crop}
 }
@@ -267,7 +347,7 @@ frame.onpointermove=e=>{
  const dx=(e.clientX-drag.x)/drag.rect.width,dy=(e.clientY-drag.y)/drag.rect.height
  if(Math.hypot(dx,dy)<.012&&!drag.moved)return
  drag.moved=true
- if(!shot)return
+ if(!shot||stream)return
  const r=drag.r
  crop={...r,x:clamp(r.x-dx/zoom,0,1-r.width),y:clamp(r.y-dy/zoom,0,1-r.height)}
  viewMoving=true;renderOverlay()
@@ -284,6 +364,7 @@ frame.onpointerup=e=>{
 }
 function release(){
  cancelTimer();stopLevel()
+ axes=null;window.removeEventListener('deviceorientation',orientation)
  clearInterval(loop);session++
  if(stream)stream.getTracks().forEach(t=>t.stop())
  stream=null;video.srcObject=null;video.hidden=true
@@ -310,6 +391,7 @@ async function openCamera(side){
    const track=s.getVideoTracks()[0]
    facing=track.getSettings().facingMode||side
    track.onended=()=>{if(session===attempt){back();notice('Camera disconnected')}}
+   window.addEventListener('deviceorientation',orientation)
    document.body.classList.add('big')
    video.style.opacity=1;init(video,'Live');notice('Hold still for the first frame')
  }catch(e){
@@ -321,19 +403,15 @@ async function openCamera(side){
 }
 $('#start').onclick=()=>openCamera(facing)
 $('#stop').onclick=back
-$('#flip').onclick=()=>openCamera(facing==='environment'?'user':'environment')
+$('#flip').onclick=()=>{if(!requireReset())openCamera(facing==='environment'?'user':'environment')}
 video.onresize=()=>{
  if(!stream||source!==video||!video.videoWidth||!video.videoHeight)return
  if(video.videoWidth===w&&video.videoHeight===h)return
- const before=outline
  w=video.videoWidth;h=video.videoHeight;version++
- if(shot){
-   shot.lost=true
-   const r=windowFor(w,h,ratio,1,{x:before.x+before.width/2,y:before.y+before.height/2})
-   outline=crop=r;zoom=1;viewMoving=true
-   scene=read();plan=subject.landscape?scenePlan(subject.landscape):planFrames(scene,w/h,ratio,subject,mode)
-   drawPreviews($('aside'),source,plan.proposals,-1)
- }
+ if(pinned()){
+   shot.pin.missing=true;shot.pin.misses=2;shot.pin.visible=false;shot.lost=true
+   cancelTimer()
+ }else if(dlg.open){dlg.close();notice('Camera view changed. Scan again.')}
  update()
 }
 window.addEventListener('pagehide',()=>{if(stream)back()})
@@ -374,6 +452,10 @@ function exportPhoto(){
 }
 async function save(){
  if(quiet||!w)return
+ if(pinned()){
+   trackView(read())
+   if(!shot.pin.visible)return notice('Return to the locked view to capture')
+ }
  if(!shot)return notice('Tap a subject, or choose AI frame or Scene AI first')
  quiet=true
  try{
@@ -422,6 +504,7 @@ $('#settings').onclick=()=>{
 }
 $('#tips').onclick=()=>{
  if(!w||!crop)return
+ if(pinned()){trackView(read());if(!shot.pin.visible)return}
  const preview=document.createElement('canvas')
  preview.className='tipPhoto'
  preview.width=Math.max(1,Math.round(540*Math.min(shot?ratio:w/h,1)))
@@ -487,13 +570,13 @@ function compare(photo,raw,objects,note){
  setSubject(objects[0])
  $('#use').onclick=()=>{
    installShot(info,raw,selected)
-   if(stream)followShot(shot,read())
+   if(pinned())trackView(read())
    dlg.close()
-   notice('Frame locked')
+   notice(pinned()&&!shot.pin.visible?'Return to the locked view':'Frame locked')
  }
 }
 async function aiFrame(){
- if(!w)return
+ if(!w||requireReset())return
  const id=++scanID,v=version
  const valid=()=>id===scanID&&v===version&&dlg.open&&!!$('#loading')
  modal('AI frame','<p id="loading">Loading the on-device subject detector…</p><p>The first scan downloads about 20 MB for local detection. Photos stay on your device.</p><button id="basic">Use quick analysis</button>')
@@ -584,13 +667,16 @@ $('#level').onclick=async()=>{
 function controls(){
  modal('Shot controls','<div class="choicebar">'+Object.keys(ruleNames).map(m=>'<button data-mode="'+m+'">'+ruleNames[m]+'</button>').join('')+'</div>'+previewChoices()+'<p>Exposure <span id="amount"></span></p><div class="slider"><input id="adjustLight" aria-label="Photo brightness" type="range" min="-2" max="2" step=".1"></div><button id="restoreCrop">Auto frame</button> <button class="primary" id="done">Done</button>')
  function refresh(){
+   $('#restoreCrop').hidden=pinned()
+   $('#content .choicebar').hidden=pinned()
+   $('#content .choices').hidden=pinned()||!plan
    all('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode))
    if(plan)drawPreviews(content,source,plan.proposals,choice)
    else $('#content .choices').hidden=true
    $('#adjustLight').value=ev;$('#adjustLight').style.setProperty('--pos',(ev+2)*25+'%')
    setText('#amount',ev.toFixed(1)+' EV')
  }
- all('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;grid=true;if(!plan)autoPick();else rebuild();$('#content .choices').hidden=false;refresh()})
+ all('[data-mode]').forEach(b=>b.onclick=()=>{if(requireReset())return;mode=b.dataset.mode;grid=true;if(stream)update();else if(!plan)autoPick();else rebuild();refresh()})
  all('#content [data-view]').forEach(b=>b.onclick=()=>{choose(+b.dataset.view);refresh()})
  $('#restoreCrop').onclick=()=>{$('#auto').click();$('#content .choices').hidden=false;refresh()}
  $('#adjustLight').oninput=e=>{setLight(e.target.value);setText('#amount',ev.toFixed(1)+' EV');e.target.style.setProperty('--pos',(ev+2)*25+'%')}
@@ -598,7 +684,7 @@ function controls(){
  refresh()
 }
 $('#rule').onclick=$('#adjust').onclick=controls
-$('#help').onclick=()=>modal('Using Sightline','<h3>One large frame</h3><p>The bright area inside the corners is your final crop. Drag the image or choose a zoom. Choose New shot to clear the lock, then tap a subject. In camera mode, tap the timer to cycle through 3 seconds, 10 seconds and off. For an uncropped photo choose Original in the aspect menu.</p><h3>Scene AI</h3><p>For a whole landscape, compare three frames with no target point. The map shows approximate DeepLab regions. Scene names come from the regions and colors. NIMA estimates the average human rating of each crop. The suggestion also weighs composition and clipping. Scans download model files from TensorFlow Hub and GitHub. Tap the sample menu to try a beach or mountain scene.</p><h3>AI frame</h3><p>Choose a detected subject and compare three crops before applying one. A trained detector recognizes common objects. Local rules evaluate margins, edges and subject placement. If detection fails, color and contrast guide the crop.</p><h3>Line up the shot</h3><p>In the camera, follow the arrow to return the subject to its chosen position. The box stays locked. The level uses motion sensors when permitted, otherwise a line estimate or a horizontal reference. Photo tips explains what to look at.</p><h3>Quality and privacy</h3><p>Zoom and brightness are digital. Live photos use video resolution. For more detail, import an original from Camera. JPEG exports are capped at 12 MP and 4096 pixels per side. AI frame downloads TensorFlow.js from jsDelivr and COCO-SSD weights from Google. No photos are sent.</p>')
+$('#help').onclick=()=>modal('Using Sightline','<h3>One large frame</h3><p>The bright area inside the corners is your final crop. For still photos, drag the image or choose a zoom. Choose New shot, then tap a subject. In camera mode, tap the timer to cycle through 3 seconds, 10 seconds and off. For an uncropped photo choose Original in the aspect menu.</p><h3>Scene AI</h3><p>For a whole landscape, compare three frames with no target point. The map shows approximate DeepLab regions. Scene names come from the regions and colors. NIMA estimates the average human rating of each crop. The suggestion also weighs composition and clipping. Scans download model files from TensorFlow Hub and GitHub. Tap the sample menu to try a beach or mountain scene.</p><h3>AI frame</h3><p>Choose a detected subject and compare three crops before applying one. A trained detector recognizes common objects. Local rules evaluate margins, edges and subject placement. If detection fails, color and contrast guide the crop.</p><h3>Line up the shot</h3><p>The camera saves one reference view. The square follows that spot as you pan. If it disappears, match the preview to bring it back. Tap Reset before changing the view, zoom or lens. For direction hints, allow motion access using the level button before locking. The level uses motion sensors when permitted, otherwise a line estimate or a horizontal reference. Photo tips explains what to look at.</p><h3>Quality and privacy</h3><p>Zoom and brightness are digital. Live photos use video resolution. For more detail, import an original from Camera. JPEG exports are capped at 12 MP and 4096 pixels per side. AI frame downloads TensorFlow.js from jsDelivr and COCO-SSD weights from Google. No photos are sent.</p>')
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async r=>{
  offline=r.active?.scriptURL===new URL('sw.js',location.href).href&&!!await caches.match('./peak.jpg')
 }).catch(()=>{})
@@ -694,7 +780,8 @@ function sceneResult(photo,raw,result){
  })
  $('#applyScene').onclick=()=>{
    installShot({p:middle(),landscape:result},raw,chosen)
-   dlg.close();notice('Scene locked')
+   if(pinned())trackView(read())
+   dlg.close();notice(pinned()&&!shot.pin.visible?'Return to the locked view':'Scene locked')
  }
  show()
 }
@@ -723,7 +810,7 @@ function scanScene(photo=imageCanvas(source,whole,1050),raw=read()){
  const frameImage=imageCanvas(photo,whole,prefs.power?321:513)
  const pixels=new Uint8Array(frameImage.getContext('2d').getImageData(0,0,frameImage.width,frameImage.height).data.buffer)
  try{
-   worker=new Worker('./scene-worker.js?v=5.1')
+   worker=new Worker('./scene-worker.js?v=6')
    worker.onerror=fail
    worker.onmessage=({data})=>{
      if(!valid()||finished)return
@@ -737,7 +824,7 @@ function scanScene(photo=imageCanvas(source,whole,1050),raw=read()){
    jobTimer=setTimeout(fail,110000)
  }catch{fail()}
 }
-$('#scene').onclick=$('#quickScene').onclick=()=>{if(w)scanScene()}
+$('#scene').onclick=$('#quickScene').onclick=()=>{if(w&&!requireReset())scanScene()}
 
 if(sample.complete&&sample.naturalWidth)init(sample,kind)
 else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}
