@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sightline — Camera Coach</title>
+<meta name="theme-color" content="#101112"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header><div class="wrap">
+<h1><img src="icon.svg" alt="">Sightline</h1>
+<div class="spacer"></div><span class="private"><i data-i="shield"></i>On-device processing</span>
+<button id="help" aria-label="How to use Sightline"><i data-i="help"></i></button>
+<button id="settings" aria-label="Settings"><i data-i="settings"></i></button>
+</div></header>
+<main class="wrap">
+<section class="studio">
+<div id="stage">
+<div id="frame">
+<img src="peak.jpg" id="sample" alt="Hiker above a mountain lake">
+<video playsinline muted autoplay hidden></video>
+<div id="lines"></div>
+<div id="mark"><b></b><b></b><b></b><b></b><span></span></div>
+<div id="goal"></div>
+<div id="hint"></div>
+</div>
+<div class="tools"><span id="status">Sample photo</span><div class="spacer"></div>
+<button id="ratio" aria-label="Change aspect ratio">4:3</button>
+<button id="grid" aria-label="Toggle grid" aria-pressed="true"><i data-i="grid"></i></button>
+<button id="expand" aria-label="Expand viewfinder"><i data-i="expand"></i></button></div>
+<button id="quick" hidden aria-label="Auto frame"><i data-i="focus"></i></button><div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
+</div>
+<div class="dock">
+<button class="primary" id="start"><i data-i="camera"></i>Open camera</button>
+<button id="import"><i data-i="image"></i>Import photo</button>
+<input hidden type="file" accept="image/*" id="file">
+<div class="spacer"></div>
+<button id="reset" aria-label="Reset adjustments"><i data-i="reset"></i></button>
+<button id="save" aria-label="Save photo"><i data-i="save"></i><span>Save</span></button>
+</div>
+<div class="dock" id="live" hidden>
+<button id="stop" aria-label="Close camera"><i data-i="close"></i></button>
+<button id="snap" aria-label="Capture photo"></button>
+<button id="flip" aria-label="Switch camera"><i data-i="flip"></i></button>
+</div>
+</section>
+<aside>
+<section class="coach">
+<div class="row"><h2><i data-i="spark"></i>Frame coach</h2><button id="coach" role="switch" aria-checked="true" aria-label="Frame coach"></button></div>
+<div class="advice"><div class="row"><i data-i="arrow" id="direction"></i><strong id="action">Shift left</strong></div>
+<p id="why"></p></div>
+<button id="auto"><i data-i="focus"></i><span>Auto frame</span></button>
+</section>
+<section class="comp">
+<h2>Composition</h2>
+<div class="choices"><button data-mode="thirds"><i data-i="thirds"></i>Thirds</button><button data-mode="center"><i data-i="center"></i>Center</button><button data-mode="golden"><i data-i="golden"></i>Golden</button></div>
+</section>
+<section class="exposure">
+<div class="row"><h2>Exposure</h2><output id="ev"></output></div>
+<canvas width="600" height="120" aria-label="Brightness histogram"></canvas>
+<div class="slider"><i data-i="sun"></i><input aria-label="Exposure adjustment" id="light" type="range" min="-2" max="2" value="0" step="0.1"><i data-i="sun"></i></div>
+<div class="row meta"><span>−2</span><button id="zero" aria-label="Reset exposure">0</button><span>+2</span></div>
+<p id="lightTip"></p>
+</section>
+</aside>
+</main>
+<div role="status" id="toast" hidden></div>
+<dialog><div class="row"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
+<script src="icons.js"></script><script src="vision.js"></script><script src="app.js"></script>
+</body></html>

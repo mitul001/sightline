@@ -1,0 +1,300 @@
+const $=s=>document.querySelector(s),all=s=>document.querySelectorAll(s)
+const sample=$('#sample'),video=$('video'),stage=$('#stage'),frame=$('#frame'),dlg=$('dialog'),content=$('#content')
+const middle=()=>({x:.5,y:.5}),buf=document.createElement('canvas'),ctx=buf.getContext('2d',{willReadFrequently:true})
+let source=sample,kind='Sample photo',w,h,ratio,zoom=1,center=middle(),crop,point,target,mode='thirds',coach=true,grid=true,ev=0,undo
+let retryAnchor=0,stream,facing='environment',ref,loss=0,loop,timer,session=0,saveURL,offline=false,lastStill,quiet=false
+const prefs={power:false,quality:true,guide:true}
+try{Object.assign(prefs,JSON.parse(localStorage.getItem('sightline')))}catch{}
+function notice(s){clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3300)}
+function modal(title,html){
+ $('#title').textContent=title;content.innerHTML=html
+ if(!dlg.open)dlg.showModal()
+}
+$('#close').onclick=()=>dlg.close()
+dlg.onclose=()=>{if(saveURL)URL.revokeObjectURL(saveURL);saveURL=null;content.replaceChildren()}
+dlg.onclick=e=>{if(e.target===dlg&& !inside(e,dlg.getBoundingClientRect()))dlg.close()}
+function inside(e,r){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
+function base(){return windowFor(w,h,ratio,1,middle())}
+function update(){
+ if(!w)return
+ stage.style.setProperty('--aspect',ratio)
+ const width=Math.min(stage.clientWidth,stage.clientHeight*ratio)
+ frame.style.width=width+'px';frame.style.height=width/ratio+'px'
+ crop=windowFor(w,h,ratio,zoom,center)
+ Object.assign(source.style,{width:100/crop.width+'%',height:100/crop.height+'%',left:-100*crop.x/crop.width+'%',top:-100*crop.y/crop.height+'%',filter:'brightness('+2**ev+')'})
+ $('#light').style.setProperty('--pos',(ev+2)*25+'%')
+ $('#light').value=ev;$('#ev').textContent=(ev>0?'+':'')+ev.toFixed(1)+' EV'
+ $('#lines').hidden=!grid
+ $('#lines').className=mode;$('#lines').style.setProperty('--g',mode==='thirds'?'33.3333%':'38.2%')
+ $('#grid').setAttribute('aria-pressed',grid)
+ $('#coach').setAttribute('aria-checked',coach)
+ all('[data-mode]').forEach(b=>{const v=b.dataset.mode===mode;b.classList.toggle('active',v);b.setAttribute('aria-pressed',v)})
+ all('[data-z]').forEach(b=>{
+
+   b.textContent=b.dataset.z+'×'
+   b.classList.toggle('active',zoom===+b.dataset.z)
+ })
+ $('#auto span').textContent=undo?'Undo framing · '+zoom.toFixed(2)+'×':'Auto frame'
+ guide()
+ if(!stream)histogram()
+}
+new ResizeObserver(update).observe(stage)
+function place(id,p){
+ const el=$(id);el.hidden=!p
+ if(p){el.style.left=p.x*100+'%';el.style.top=p.y*100+'%'}
+}
+function guide(){
+ let p=point&&project(point,crop),ok=p&&p.x>=0&&p.y>=0&&p.x<=1&&p.y<=1
+ let head='Tap your subject',desc='Choose the detail you want to place in the frame.',arrow=0,symbol='focus',aligned=false
+ if(!coach){head='Coach paused';desc='Turn on the coach for framing suggestions.'}
+ else if(ok){
+   const dx=target.x-p.x,dy=target.y-p.y,hor=Math.abs(dx)>=Math.abs(dy)
+   aligned=Math.max(Math.abs(dx),Math.abs(dy))<.032
+   const goal=mode==='center'?'center':mode==='golden'?'golden ratio intersection':'thirds intersection'
+   const dir=hor?(dx>0?'left':'right'):(dy>0?'up':'down')
+   arrow=hor?(dx>0?0:180):(dy>0?90:-90)
+   symbol=aligned?'check':'arrow'
+   head=aligned?'Frame aligned':(hor?'Shift ':'Tilt ')+dir
+   desc=aligned?'Your subject sits near the '+goal+'.':stream?'Move the camera '+dir+' to bring your subject to the dashed circle.':'Move the crop '+dir+' to place your subject on the '+goal+'.'
+ }
+ place('#mark',coach&&ok?p:null);place('#goal',coach&&ok&&!aligned?target:null)
+ $('#direction').style.transform='rotate('+(aligned?0:arrow)+'deg)'
+ if($('#direction').dataset.current!==symbol){icon($('#direction'),symbol);$('#direction').dataset.current=symbol}
+ if($('#action').textContent!==head)$('#action').textContent=head
+ if($('#why').textContent!==desc)$('#why').textContent=desc
+ $('#hint').textContent=coach?head:''
+ $('#hint').hidden=!coach||!prefs.guide
+ $('#auto').hidden=!coach||(!ok&&!undo)
+ $('#quick').hidden=!stream||$('#auto').hidden||(!undo&&aligned)
+ if($('#quick').dataset.undo!==String(!!undo)){
+   $('#quick').dataset.undo=String(!!undo)
+   $('#quick').setAttribute('aria-label',undo?'Undo framing':'Auto frame')
+   icon($('#quick i'),undo?'reset':'focus')
+ }
+}
+function read(){
+ const scale=128/Math.max(w,h)
+ const a=Math.max(24,Math.round(w*scale)),b=Math.max(24,Math.round(h*scale))
+ if(buf.width!==a||buf.height!==b){buf.width=a;buf.height=b}
+ ctx.drawImage(source,0,0,a,b)
+ return [ctx.getImageData(0,0,a,b).data,a,b]
+}
+function anchor(p,raw){
+ point=p;target=p?targetFor(project(p,crop),mode):null;loss=0
+ ref=stream&&p?patch(...raw,p):null
+}
+function histogram(raw=read()){
+ const [d,a,b]=raw,bins=new Uint16Array(80),gain=2**ev
+ let n=0,bright=0,black=0
+ for(let j=Math.floor(b*crop.y);j<b*(crop.y+crop.height);j++)for(let i=Math.floor(a*crop.x);i<a*(crop.x+crop.width);i++){
+   const k=(j*a+i)*4
+   const lum=.2126*Math.min(255,d[k]*gain)+.7152*Math.min(255,d[k+1]*gain)+.0722*Math.min(255,d[k+2]*gain)
+   bins[Math.floor(lum*80/256)]++;n++;if(lum>=251)bright++;if(lum<9)black++
+ }
+ const c=$('canvas').getContext('2d'),peak=Math.max(...bins,1)
+ c.clearRect(0,0,600,120);c.fillStyle='#adb2b7'
+ bins.forEach((v,i)=>{const size=112*(v/peak)**.67;c.fillRect(i*7.5,120-size,6.5,size)})
+ $('#lightTip').textContent=bright/n>.04?'Bright areas are clipping. Try −0.3 EV.':black/n>.19?'Deep shadows. Try raising brightness.':'Highlights look balanced.'
+}
+function analyze(){
+ const raw=read()
+ if(stream&&!point&&retryAnchor>0){
+   retryAnchor--
+   anchor(salient(...raw),raw)
+ }else if(coach&&stream&&ref){
+   retryAnchor=0
+   const found=track(...raw,point,ref)
+   if(found){
+     point=found;loss=0
+     const next=patch(...raw,point)
+     ref=ref.map((v,i)=>v*.94+next[i]*.06)
+   }else if(++loss>3)anchor(null,raw)
+ }
+ guide();histogram(raw)
+}
+function schedule(){
+ clearInterval(loop)
+ if(stream)loop=setInterval(()=>{if(!dlg.open&&!document.hidden&&video.readyState>=2&&!quiet)analyze()},prefs.power?420:155)
+}
+function init(src,label){
+ if(source!==src){source.hidden=true;if(source!==video&&source!==sample)source.remove()}
+ source=src;kind=label;source.hidden=false
+ if(!src.parentNode)frame.prepend(src)
+ w=src.videoWidth||src.naturalWidth;h=src.videoHeight||src.naturalHeight
+ $('#status').textContent=label
+ document.body.classList.toggle('camera',!!stream)
+ $('.dock').hidden=!!stream;$('#live').hidden=!stream
+ zoom=1;center=middle();ev=0;undo=null;point=null;ratio=w/h
+ $('#ratio').textContent=Math.abs(ratio-4/3)<.01?'4:3':Math.abs(ratio-.75)<.01?'3:4':'Original'
+ crop=base()
+ const raw=read()
+ anchor(src===sample?{x:.596,y:.579}:salient(...raw),raw)
+ update();histogram(raw);schedule()
+}
+if(sample.complete&&sample.naturalWidth)init(sample,kind)
+else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}
+function resetFrame(){
+ center=middle();zoom=1;undo=null;crop=base()
+ if(point)target=targetFor(point,mode)
+}
+$('#reset').onclick=()=>{init(source,kind);notice('Adjustments reset')}
+$('#coach').onclick=()=>{coach=!coach;update()}
+$('#grid').onclick=()=>{grid=!grid;update()}
+$('#expand').onclick=()=>{document.body.classList.toggle('big');update()}
+document.onkeydown=e=>{if(e.key==='Escape'&&!dlg.open)document.body.classList.remove('big')}
+all('[data-mode]').forEach(b=>b.onclick=()=>{
+ mode=b.dataset.mode;coach=true;grid=true;resetFrame();update()
+})
+all('[data-z]').forEach(b=>b.onclick=()=>{
+ zoom=+b.dataset.z;center=zoom===1?middle():point||middle();undo=null;update()
+ if(zoom>1)notice('Digital crop · '+zoom+'×')
+})
+$('#ratio').onclick=()=>{
+ const ratios=[['Original',w/h],['1:1',1],['3:4',.75],['4:3',4/3],['9:16',9/16],['16:9',16/9]]
+ modal('Aspect ratio',ratios.map(([l],i)=>'<button data-r="'+i+'">'+l+'</button>').join(' ')+'<p>Changing the aspect ratio resets the crop.</p>')
+ all('[data-r]').forEach(b=>b.onclick=()=>{
+   const [label,num]=ratios[b.dataset.r];ratio=num;$('#ratio').textContent=label;resetFrame();center=point||middle()
+   crop=windowFor(w,h,ratio,zoom,center)
+   if(point)target=targetFor(project(point,crop),mode)
+   update();dlg.close()
+ })
+}
+$('#quick').onclick=$('#auto').onclick=()=>{
+ if(undo){({zoom,center}=undo);undo=null}
+ else if(point){
+   const next=fit(point,target,base())
+   if(Math.abs(project(point,crop).x-target.x)<.032&&Math.abs(project(point,crop).y-target.y)<.032)return notice('Already aligned')
+   undo={zoom,center};({zoom,center}=next)
+   if(zoom>=2.5)notice('Crop limited to 2.5× to preserve detail')
+ }
+ update()
+}
+$('#light').oninput=e=>{ev=+e.target.value;update()}
+$('#zero').onclick=()=>{ev=0;update()}
+let drag
+frame.onpointerdown=e=>{
+ if(!w||!e.isPrimary)return
+ frame.setPointerCapture(e.pointerId)
+ drag={x:e.clientX,y:e.clientY,rect:frame.getBoundingClientRect(),r:crop}
+}
+frame.onpointermove=e=>{
+ if(!drag||!e.isPrimary)return
+ const dx=(e.clientX-drag.x)/drag.rect.width,dy=(e.clientY-drag.y)/drag.rect.height,r=drag.r
+ if(Math.hypot(dx,dy)<.022&&!drag.moved)return
+ drag.moved=true;undo=null
+ center={x:r.x+r.width*(.5-dx),y:r.y+r.height*(.5-dy)}
+ update()
+}
+frame.onpointercancel=()=>drag=null
+frame.onpointerup=e=>{
+ if(!drag||!e.isPrimary)return
+ if(!drag.moved){
+   const r=drag.rect
+   anchor({x:crop.x+crop.width*clamp((e.clientX-r.left)/r.width),y:crop.y+crop.height*clamp((e.clientY-r.top)/r.height)},read())
+   coach=true;undo=null;update()
+ }else if(crop.width===1&&crop.height===1)notice('Zoom in to drag the crop')
+ drag=null
+}
+function release(){
+ clearInterval(loop);session++
+ if(stream)stream.getTracks().forEach(t=>t.stop())
+ stream=null;video.srcObject=null;video.hidden=true
+}
+function back(){
+ release();document.body.classList.remove('big')
+ const prev=lastStill||[sample,'Sample photo'];lastStill=null
+ init(...prev)
+}
+async function openCamera(side){
+ if(!stream)lastStill=[source,kind]
+ release()
+ const attempt=session
+ try{
+   if(!navigator.mediaDevices?.getUserMedia)throw Error('Unavailable')
+   notice('Starting camera…')
+   const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:side},width:{ideal:prefs.quality?3840:1920},height:{ideal:prefs.quality?2160:1080},frameRate:{ideal:24,max:30}}})
+   if(attempt!==session||document.hidden){s.getTracks().forEach(t=>t.stop());if(attempt===session)back();return}
+   stream=s;video.srcObject=s;video.muted=true
+   video.hidden=false;video.style.opacity=0
+   retryAnchor=8
+   await video.play()
+   if(attempt!==session)return
+   const track=s.getVideoTracks()[0]
+   facing=track.getSettings().facingMode||side
+   track.onended=()=>{if(session===attempt){back();notice('Camera disconnected')}}
+   document.body.classList.add('big')
+   video.style.opacity=1;init(video,'Live');notice('Tap your subject to track it')
+ }catch(e){
+   if(attempt!==session)return
+   back()
+   modal('Camera unavailable','<p>'+(e.name==='NotAllowedError'?'Allow camera access in Safari’s Website Settings and try again.':'Check that your camera is available and close any other apps using it.')+'</p><p>Open this site directly in Safari. If camera access is restricted, take a photo with your phone and import it here.</p><button id="pick" class="primary">Choose photo</button>')
+   $('#pick').onclick=()=>{dlg.close();$('#file').click()}
+ }
+}
+$('#start').onclick=()=>openCamera(facing)
+$('#stop').onclick=back
+$('#flip').onclick=()=>openCamera(facing==='environment'?'user':'environment')
+video.onresize=()=>{if(stream&&source===video&&video.videoWidth&&(video.videoWidth!==w||video.videoHeight!==h))init(video,'Live')}
+window.addEventListener('pagehide',()=>{if(stream)back()})
+document.onvisibilitychange=()=>{if(document.hidden&&stream&&!quiet)back()}
+$('#import').onclick=()=>$('#file').click()
+async function loadFile(file){
+ const url=URL.createObjectURL(file),img=new Image()
+ try{
+   img.src=url;await img.decode()
+   if(!img.naturalWidth)throw Error()
+   init(img,'Imported');notice('Tap your subject to adjust the guide')
+ }catch{notice('Could not read photo. Try a JPEG or PNG.')}
+ finally{URL.revokeObjectURL(url)}
+}
+$('#file').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''}
+function exportPhoto(){
+ const out=document.createElement('canvas')
+ const a=crop.width*w,b=crop.height*h,scale=Math.min(1,4096/Math.max(a,b),Math.sqrt(12000000/(a*b)))
+ out.width=Math.max(1,Math.round(a*scale));out.height=Math.max(1,Math.round(b*scale))
+ const c=out.getContext('2d'),gain=2**ev
+ if(!c)throw Error()
+ c.imageSmoothingQuality='high'
+ if('filter' in c)c.filter='brightness('+gain+')'
+ c.drawImage(source,w*crop.x,h*crop.y,a,b,0,0,out.width,out.height)
+ if(ev&&!('filter' in c)){
+   const lut=Uint8ClampedArray.from({length:256},(_,i)=>i*gain)
+   for(let y=0;y<out.height;y+=128){
+     const strip=c.getImageData(0,y,out.width,Math.min(out.height-y,128)),d=strip.data
+     for(let i=0;i<d.length;i+=4){d[i]=lut[d[i]];d[i+1]=lut[d[i+1]];d[i+2]=lut[d[i+2]]}
+     c.putImageData(strip,0,y)
+   }
+ }
+ return new Promise((resolve,reject)=>out.toBlob(blob=>{
+   const size=out.width+' × '+out.height
+   out.width=out.height=1
+   blob?resolve({blob,size}):reject(Error())
+ },'image/jpeg',.95))
+}
+async function save(){
+ if(quiet||!w)return
+ quiet=true
+ try{
+   const {blob,size}=await exportPhoto()
+   saveURL=URL.createObjectURL(blob)
+   const file=new File([blob],'Sightline-'+Date.now()+'.jpg',{type:blob.type})
+   modal('Your photo','<img alt="Captured photo" src="'+saveURL+'"><p>'+size+' · JPEG</p><a class="primary" download="'+file.name+'" href="'+saveURL+'">Download</a> <button id="share">Share</button><p>On iPhone, press and hold the photo to save it to Photos.</p>')
+   $('#share').hidden=!navigator.canShare?.({files:[file]})
+   $('#share').onclick=async()=>{try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')$('#share').textContent='Use Download'}}
+ }catch{notice('Unable to save. Try a smaller image.')}
+ finally{quiet=false}
+}
+$('#save').onclick=$('#snap').onclick=save
+$('#settings').onclick=()=>{
+ modal('Settings',Object.entries({guide:'Show guidance in full screen',power:'Analyze fewer frames to save power',quality:'Request high resolution on camera start'}).map(([k,v])=>'<label>'+v+'<input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'></label>').join('')+
+ '<p>Photos stay on this device. Only these settings are saved.</p><p>'+(offline?'Offline files cached in this browser.':'Offline files unavailable. Keep an internet connection.')+'</p><button id="restore">Load sample photo</button>')
+ all('[data-pref]').forEach(box=>box.onchange=()=>{
+   prefs[box.dataset.pref]=box.checked;try{localStorage.setItem('sightline',JSON.stringify(prefs))}catch{}
+   schedule();update()
+ })
+ $('#restore').onclick=()=>{release();lastStill=null;init(sample,'Sample photo');dlg.close()}
+}
+$('#help').onclick=()=>modal('Using Sightline','<h3>Choose a subject</h3><p>Open the camera or import a photo. Sightline estimates a subject from color and contrast. Tap any detail to correct it. The practice photo starts on the hiker.</p><h3>Compose the shot</h3><p>Move the camera to guide the dot into the dashed circle. Tap again if tracking drifts. Thirds gives the subject space, Center suits symmetry, and Golden puts it slightly closer to the middle.</p><h3>Crop and adjust</h3><p>Auto frame crops toward the guide. Zoom and drag to fine-tune. Zoom is digital. Exposure adjusts image brightness, not the camera sensor. The chart shows dark pixels on the left and bright ones on the right.</p><h3>Save or install</h3><p>Tap the shutter or Save to preview a JPEG without overlays. Live photos use the video resolution. In Safari, use Share and Add to Home Screen to install.</p>')
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async r=>{
+ offline=r.active?.scriptURL===new URL('sw.js',location.href).href&&!!await caches.match('./peak.jpg')
+}).catch(()=>{})
