@@ -23,3 +23,26 @@ assert(Math.abs(salient(...img(60)).x-p.x)<.1)
 assert.equal(track(...img(67),p,patch(...img(60),p)).x,67/128)
 assert.equal(salient(new Uint8Array(128*96*4),128,96),null)
 console.log(checks,'crop cases passed, contrast detection, subject motion and blank frame passed')
+const {aim,panStart}=vm.runInNewContext(fs.readFileSync('vision.js','utf8')+';({aim,panStart})')
+const subject={x:.596,y:.579},goal=targetFor(subject,'thirds')
+for(const ratio of [4/3,.75,1,9/16,16/9]){
+ const base=windowFor(1000*ratio,1000,ratio,1,{x:.5,y:.5})
+ const {zoom,r}=panStart(subject,goal,base,base,1)
+ const start=project(subject,r)
+ assert(Math.hypot(start.x-subject.x,start.y-subject.y)<1e-6)
+ const end=windowFor(1000*ratio,1000,ratio,zoom,{
+   x:r.x+r.width*(.5-goal.x+start.x),y:r.y+r.height*(.5-goal.y+start.y)})
+ assert(aim(project(subject,end),goal,ratio,false).close)
+}
+for(const [x,y,drag,move] of [[.2,0,'right','left'],[-.2,0,'left','right'],[0,.2,'down','up'],[0,-.2,'up','down']]){
+ const t={x:subject.x+x,y:subject.y+y}
+ assert.equal(aim(subject,t,1,false).dir,drag)
+ assert.equal(aim(subject,t,1,true).dir,move)
+}
+const near={x:goal.x+.03,y:goal.y}
+assert(!aim(near,goal,1,true).close)
+assert(aim(near,goal,1,true,true).close)
+assert(!aim(near,goal,2,true,true).close)
+console.log('Square lock, camera directions and guided dragging passed')
+assert.equal(aim(subject,goal,4/3,false).dir,'down and right')
+assert.equal(aim(subject,goal,4/3,true).dir,'up and left')

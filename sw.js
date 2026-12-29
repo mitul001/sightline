@@ -1,8 +1,8 @@
-const cacheName='sightline-1'
-const assets=['./','./index.html','./app.js','./vision.js','./style.css','./icons.js','./icon.png','./icon.svg','./peak.jpg','./app.webmanifest']
+const cacheName='sightline-2'
+const assets=['./','./index.html','./app.js?v=2','./vision.js?v=2','./style.css?v=2','./icons.js','./icon.png','./icon.svg','./peak.jpg','./app.webmanifest']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
- await cache.addAll(assets)
+ await cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))
  await self.skipWaiting()
 })()))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

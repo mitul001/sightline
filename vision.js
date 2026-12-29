@@ -58,3 +58,23 @@ function track(d,w,h,p,ref){
  }
  return best<75*35?result:null
 }
+
+// Use the shorter edge as a common unit so the lock area stays square.
+// A wider release threshold prevents flicker when the phone shakes slightly.
+function aim(p,t,ratio,live,locked=false){
+ const dx=(t.x-p.x)*Math.max(1,ratio),dy=(t.y-p.y)*Math.max(1,1/ratio)
+ const delta=Math.max(Math.abs(dx),Math.abs(dy))
+ const horizontal=Math.abs(dx)>=Math.abs(dy)
+ const sign=live?-1:1
+ const xDir=dx*sign>0?'right':'left',yDir=dy*sign>0?'down':'up'
+ const diagonal=delta>0&&Math.min(Math.abs(dx),Math.abs(dy))>delta*.48
+ const dir=diagonal?yDir+' and '+xDir:horizontal?xDir:yDir
+ return {dir,angle:Math.atan2(sign*dy,sign*dx)*180/Math.PI+180,
+         close:delta<=(locked ? .033 : .022),delta}
+}
+// Preserve the anchor's screen position when opening space for a manual crop.
+function panStart(p,t,r,base,zoom){
+ const next=Math.max(zoom,fit(p,t,base).zoom)
+ const q=project(p,r),width=base.width/next,height=base.height/next
+ return {zoom:next,r:{x:p.x-q.x*width,y:p.y-q.y*height,width,height}}
+}

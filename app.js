@@ -19,6 +19,8 @@ function update(){
  if(!w)return
  stage.style.setProperty('--aspect',ratio)
  const width=Math.min(stage.clientWidth,stage.clientHeight*ratio)
+ viewWidth=width;viewHeight=width/ratio
+ frame.style.setProperty('--box',clamp(Math.min(viewWidth,viewHeight)*.165,40,110)+'px')
  frame.style.width=width+'px';frame.style.height=width/ratio+'px'
  crop=windowFor(w,h,ratio,zoom,center)
  Object.assign(source.style,{width:100/crop.width+'%',height:100/crop.height+'%',left:-100*crop.x/crop.width+'%',top:-100*crop.y/crop.height+'%',filter:'brightness('+2**ev+')'})
@@ -43,29 +45,67 @@ function place(id,p){
  const el=$(id);el.hidden=!p
  if(p){el.style.left=p.x*100+'%';el.style.top=p.y*100+'%'}
 }
+let lockStart=null,locked=false,viewWidth=0,viewHeight=0
+function clearLock(){lockStart=null;locked=false}
+function drawSquares(p){
+ place('#mark',p)
+ place('#goal',p?target:null)
+ const line=$('#trail')
+ line.hidden=true
+ if(!p||locked)return
+ const x=(target.x-p.x)*viewWidth,y=(target.y-p.y)*viewHeight
+ const length=Math.hypot(x,y)
+ if(length<22)return
+ place('#trail',p)
+ line.style.width=length-16+'px'
+ line.style.transform='translateY(-1px) rotate('+Math.atan2(y,x)+'rad) translateX(8px)'
+}
+function cue(el,symbol,angle){
+ if(el.dataset.current!==symbol){icon(el,symbol);el.dataset.current=symbol}
+ el.style.transform='rotate('+angle+'deg)'
+}
 function guide(){
- let p=point&&project(point,crop),ok=p&&p.x>=0&&p.y>=0&&p.x<=1&&p.y<=1
- let head='Tap your subject',desc='Choose the detail you want to place in the frame.',arrow=0,symbol='focus',aligned=false
- if(!coach){head='Coach paused';desc='Turn on the coach for framing suggestions.'}
- else if(ok){
-   const dx=target.x-p.x,dy=target.y-p.y,hor=Math.abs(dx)>=Math.abs(dy)
-   aligned=Math.max(Math.abs(dx),Math.abs(dy))<.032
+ const p=point&&project(point,crop)
+ const visible=p&&p.x>=0&&p.y>=0&&p.x<=1&&p.y<=1
+ const valid=coach&&visible&&!loss
+ let head='Tap your subject',desc='Tap a detail to track it with the white square.',symbol='focus',angle=0
+ if(!valid){
+   clearLock()
+   if(!coach){head='Coach paused';desc='Turn on the coach for framing suggestions.'}
+   else if(loss){head='Finding subject';desc='Hold still or tap your subject again.'}
+ }else{
+   const a=aim(p,target,ratio,!!stream,locked)
+   if(!a.close)clearLock()
+   else{
+     lockStart??=performance.now()
+     locked=!stream||performance.now()-lockStart>=350
+   }
    const goal=mode==='center'?'center':mode==='golden'?'golden ratio intersection':'thirds intersection'
-   const dir=hor?(dx>0?'left':'right'):(dy>0?'up':'down')
-   arrow=hor?(dx>0?0:180):(dy>0?90:-90)
-   symbol=aligned?'check':'arrow'
-   head=aligned?'Frame aligned':(hor?'Shift ':'Tilt ')+dir
-   desc=aligned?'Your subject sits near the '+goal+'.':stream?'Move the camera '+dir+' to bring your subject to the dashed circle.':'Move the crop '+dir+' to place your subject on the '+goal+'.'
+   if(locked){
+     head=stream?'Ready to shoot':'Frame aligned'
+     symbol='check'
+     desc=stream?'Tap the shutter while the squares are green.':'Your subject is near the '+goal+'. Save the photo or try another composition.'
+   }else if(a.close){
+     head='Hold steady';desc='Keep both squares together for a moment.'
+   }else{
+     const limit=!stream&&fit(point,target,base()).zoom>=2.5
+     head=(stream?(a.dir==='up'||a.dir==='down'?'Tilt ':'Move '):'Drag ')+a.dir
+     symbol='arrow';angle=a.angle
+     desc=stream?'Move your phone to bring the white square inside the green corners.':limit?'This subject is near the edge. Try another point if the crop reaches its limit.':'Drag the photo until the white square fits inside the green corners, or use Auto frame.'
+   }
  }
- place('#mark',coach&&ok?p:null);place('#goal',coach&&ok&&!aligned?target:null)
- $('#direction').style.transform='rotate('+(aligned?0:arrow)+'deg)'
- if($('#direction').dataset.current!==symbol){icon($('#direction'),symbol);$('#direction').dataset.current=symbol}
+ const state=locked?'ready':lockStart!==null?'hold':'aim'
+ if(document.body.dataset.lock!==state)document.body.dataset.lock=state
+ drawSquares(valid?p:null)
+ cue($('#direction'),symbol,angle)
+ cue($('#hint i'),symbol,angle)
  if($('#action').textContent!==head)$('#action').textContent=head
  if($('#why').textContent!==desc)$('#why').textContent=desc
- $('#hint').textContent=coach?head:''
+ if($('#hint span').textContent!==head)$('#hint span').textContent=head
+ $('#hint').classList.toggle('low',!!(valid&&Math.min(p.y,target.y)<.39&&Math.max(p.y,target.y)<.62))
  $('#hint').hidden=!coach||!prefs.guide
- $('#auto').hidden=!coach||(!ok&&!undo)
- $('#quick').hidden=!stream||$('#auto').hidden||(!undo&&aligned)
+ $('#auto').hidden=!coach||(!valid&&!undo)
+ $('#quick').hidden=!stream||$('#auto').hidden||(!undo&&locked)
  if($('#quick').dataset.undo!==String(!!undo)){
    $('#quick').dataset.undo=String(!!undo)
    $('#quick').setAttribute('aria-label',undo?'Undo framing':'Auto frame')
@@ -80,6 +120,7 @@ function read(){
  return [ctx.getImageData(0,0,a,b).data,a,b]
 }
 function anchor(p,raw){
+ clearLock()
  point=p;target=p?targetFor(project(p,crop),mode):null;loss=0
  ref=stream&&p?patch(...raw,p):null
 }
@@ -134,11 +175,16 @@ function init(src,label){
 if(sample.complete&&sample.naturalWidth)init(sample,kind)
 else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}
 function resetFrame(){
+ clearLock()
  center=middle();zoom=1;undo=null;crop=base()
  if(point)target=targetFor(point,mode)
 }
 $('#reset').onclick=()=>{init(source,kind);notice('Adjustments reset')}
-$('#coach').onclick=()=>{coach=!coach;update()}
+$('#coach').onclick=()=>{
+ coach=!coach
+ if(stream&&coach){const raw=read();anchor(salient(...raw),raw)}
+ update()
+}
 $('#grid').onclick=()=>{grid=!grid;update()}
 $('#expand').onclick=()=>{document.body.classList.toggle('big');update()}
 document.onkeydown=e=>{if(e.key==='Escape'&&!dlg.open)document.body.classList.remove('big')}
@@ -163,7 +209,7 @@ $('#quick').onclick=$('#auto').onclick=()=>{
  if(undo){({zoom,center}=undo);undo=null}
  else if(point){
    const next=fit(point,target,base())
-   if(Math.abs(project(point,crop).x-target.x)<.032&&Math.abs(project(point,crop).y-target.y)<.032)return notice('Already aligned')
+   if(aim(project(point,crop),target,ratio,!!stream,locked).close)return notice('Already aligned')
    undo={zoom,center};({zoom,center}=next)
    if(zoom>=2.5)notice('Crop limited to 2.5× to preserve detail')
  }
@@ -179,8 +225,13 @@ frame.onpointerdown=e=>{
 }
 frame.onpointermove=e=>{
  if(!drag||!e.isPrimary)return
- const dx=(e.clientX-drag.x)/drag.rect.width,dy=(e.clientY-drag.y)/drag.rect.height,r=drag.r
+ const dx=(e.clientX-drag.x)/drag.rect.width,dy=(e.clientY-drag.y)/drag.rect.height
  if(Math.hypot(dx,dy)<.022&&!drag.moved)return
+ if(!drag.moved&&!stream&&coach&&point&&!locked&&!$('#mark').hidden){
+   const start=panStart(point,target,drag.r,base(),zoom)
+   zoom=start.zoom;drag.r=start.r
+ }
+ const r=drag.r
  drag.moved=true;undo=null
  center={x:r.x+r.width*(.5-dx),y:r.y+r.height*(.5-dy)}
  update()
@@ -223,7 +274,7 @@ async function openCamera(side){
    facing=track.getSettings().facingMode||side
    track.onended=()=>{if(session===attempt){back();notice('Camera disconnected')}}
    document.body.classList.add('big')
-   video.style.opacity=1;init(video,'Live');notice('Tap your subject to track it')
+   video.style.opacity=1;coach=true;init(video,'Live');notice('Tap your subject to track it')
  }catch(e){
    if(attempt!==session)return
    back()
@@ -286,7 +337,7 @@ async function save(){
 }
 $('#save').onclick=$('#snap').onclick=save
 $('#settings').onclick=()=>{
- modal('Settings',Object.entries({guide:'Show guidance in full screen',power:'Analyze fewer frames to save power',quality:'Request high resolution on camera start'}).map(([k,v])=>'<label>'+v+'<input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'></label>').join('')+
+ modal('Settings',Object.entries({guide:'Show direction prompts',power:'Analyze fewer frames to save power',quality:'Request high resolution on camera start'}).map(([k,v])=>'<label>'+v+'<input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'></label>').join('')+
  '<p>Photos stay on this device. Only these settings are saved.</p><p>'+(offline?'Offline files cached in this browser.':'Offline files unavailable. Keep an internet connection.')+'</p><button id="restore">Load sample photo</button>')
  all('[data-pref]').forEach(box=>box.onchange=()=>{
    prefs[box.dataset.pref]=box.checked;try{localStorage.setItem('sightline',JSON.stringify(prefs))}catch{}
@@ -294,7 +345,7 @@ $('#settings').onclick=()=>{
  })
  $('#restore').onclick=()=>{release();lastStill=null;init(sample,'Sample photo');dlg.close()}
 }
-$('#help').onclick=()=>modal('Using Sightline','<h3>Choose a subject</h3><p>Open the camera or import a photo. Sightline estimates a subject from color and contrast. Tap any detail to correct it. The practice photo starts on the hiker.</p><h3>Compose the shot</h3><p>Move the camera to guide the dot into the dashed circle. Tap again if tracking drifts. Thirds gives the subject space, Center suits symmetry, and Golden puts it slightly closer to the middle.</p><h3>Crop and adjust</h3><p>Auto frame crops toward the guide. Zoom and drag to fine-tune. Zoom is digital. Exposure adjusts image brightness, not the camera sensor. The chart shows dark pixels on the left and bright ones on the right.</p><h3>Save or install</h3><p>Tap the shutter or Save to preview a JPEG without overlays. Live photos use the video resolution. In Safari, use Share and Add to Home Screen to install.</p>')
+$('#help').onclick=()=>modal('Using Sightline','<h3>Choose a subject</h3><p>Open the camera or import a photo. Sightline estimates a subject from color and contrast. Tap any detail to correct it. The practice photo starts on the hiker.</p><h3>Compose the shot</h3><p>Follow the arrow with your phone until the white square sits inside the green corners. Hold steady, then press the shutter when you see “Ready to shoot”. On a still photo, drag the image in the indicated direction. A small crop is applied as needed. Tap again if tracking drifts. Thirds gives the subject space, Center suits symmetry, and Golden puts it slightly closer to the middle.</p><h3>Crop and adjust</h3><p>Auto frame crops toward the guide. Zoom and drag to fine-tune. Zoom is digital. Exposure adjusts image brightness, not the camera sensor. The chart shows dark pixels on the left and bright ones on the right.</p><h3>Save or install</h3><p>Tap the shutter or Save to preview a JPEG without overlays. Live photos use the video resolution. In Safari, use Share and Add to Home Screen to install.</p>')
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async r=>{
  offline=r.active?.scriptURL===new URL('sw.js',location.href).href&&!!await caches.match('./peak.jpg')
 }).catch(()=>{})
