@@ -87,3 +87,38 @@ assert.equal(sceneLines(sky,128,96).level,null)
 sky.fill(220,0,128*48*4)
 assert.equal(sceneLines(sky,128,96).level.angle,0)
 console.log('All crop shapes, person bounds, blank frame and horizon passed')
+
+const {summarize,scenePlans,rankFrames}=vm.runInNewContext(
+ fs.readFileSync('landscape.js','utf8')+';({summarize,scenePlans,rankFrames})')
+const mask=new Uint8Array(120*90),pixels=new Uint8Array(mask.length*4)
+assert.equal(summarize(mask,120,90,pixels).stand,null)
+const empty=summarize(mask,120,90,pixels)
+assert.equal(empty.boundary,null)
+const fallback=scenePlans(mask,120,90,1,empty)
+assert.equal(rankFrames(fallback),0)
+assert.equal(rankFrames(fallback.map((p,i)=>({...p,score:[5,6,5][i]}))),1)
+for(let y=0;y<90;y++)for(let x=0;x<120;x++){
+ const i=y*120+x
+ mask[i]=x>80&&x<96&&y>8&&y<83?73:y<60?3:y<75?27:47
+ pixels.set([220,151,95,255],4*i)
+}
+const beach=summarize(mask,120,90,pixels)
+assert.equal(beach.name,'Palm coast · warm sky')
+assert.equal(beach.boundary,2/3)
+assert.equal(beach.regions[0].name,'sky')
+assert.ok(beach.stand)
+for(const aspect of [.5625,1,4/3,16/9])for(const format of [.5625,.75,1,4/3,16/9]){
+ const options=scenePlans(mask,120,90,format,beach,'thirds',aspect)
+ assert.equal(options.length,3)
+ for(const {rect:r} of options){
+   assert.ok(r.x>=0&&r.y>=0&&r.x+r.width<=1.000001&&r.y+r.height<=1.000001)
+   assert.ok(Math.abs(r.width*aspect/r.height-format)<1e-6)
+ }
+}
+const coast=scenePlans(mask,120,90,1,beach)
+assert.equal(coast[0].cut,0)
+assert.ok(coast[0].rect.x<=beach.stand.x0&&coast[0].rect.x+coast[0].rect.width>=beach.stand.x1)
+assert.equal(rankFrames(coast.map((p,i)=>({...p,score:[5.5,5.54,5.58][i]}))),0)
+mask.fill(17,0,120*65);mask.fill(22,120*65)
+assert.equal(summarize(mask,120,90,pixels).name,'Mountain waterside')
+console.log('Scene labels, palm protection, skyline, aspect ratios, aesthetic ranking and fallback passed')

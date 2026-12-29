@@ -4,7 +4,7 @@
 <title>Sightline — Camera Coach</title><meta name="theme-color" content="#101112">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="referrer" content="no-referrer">
 <link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=4.0">
+<link rel="stylesheet" href="style.css?v=5.1">
 </head><body>
 <header><div class="wrap">
 <h1><img src="icon.svg" alt="">Sightline</h1><div class="spacer"></div>
@@ -15,7 +15,7 @@
 <main class="wrap">
 <section class="studio">
 <div class="controls">
-<span id="status">Sample photo</span><div class="spacer"></div>
+<button id="status" aria-label="Choose practice photo">Sample photo</button><div class="spacer"></div>
 <button id="delay" aria-label="Shutter timer" hidden><i data-i="timer"></i><span></span></button>
 <button id="ratio" aria-label="Aspect ratio">1:1</button>
 <button id="grid" aria-label="Toggle grid" aria-pressed="true"><i data-i="grid"></i></button>
@@ -30,7 +30,7 @@
 <div id="spirit" hidden><span></span><output></output></div>
 </div>
 </div>
-<div id="quick"><button id="quickAI"><i data-i="spark"></i>AI frame</button><div id="hint"><i></i><span></span></div><button id="adjust" aria-label="Camera controls"><i data-i="settings"></i></button></div>
+<div id="quick"><button id="quickAI"><i data-i="spark"></i>AI frame</button><button id="quickScene">Scene AI</button><div id="hint"><i></i><span></span></div><button id="adjust" aria-label="Camera controls"><i data-i="settings"></i></button></div>
 <div class="under">
 <button id="newshot" title="Clear the shot and pick a new subject"><i data-i="reset"></i><span>New shot</span></button>
 <div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
@@ -53,10 +53,10 @@
 <div class="row"><h2>Frame coach</h2><span id="pin"></span></div>
 <div class="advice"><div class="row"><i data-i="focus" id="direction"></i><strong id="action" role="status">Finding your frame</strong></div>
 <p id="why"></p></div>
-<div class="pair"><button id="ai"><i data-i="spark"></i>AI frame</button><button id="auto"><i data-i="focus"></i><span>Auto frame</span></button></div>
+<div class="pair"><button id="ai"><i data-i="spark"></i>AI frame</button><button id="scene"><i data-i="scenery"></i>Scene AI</button></div><p class="note">Use Scene AI for landscapes and views without a main subject.</p>
 </section>
 <section class="comp">
-<div class="row"><h2>Composition</h2><button id="rule">Thirds</button></div>
+<div class="row"><h2>Composition</h2><button id="auto"><i data-i="focus"></i><span>Auto frame</span></button><button id="rule">Thirds</button></div>
 <div class="choices"><button data-view="0"><canvas></canvas>Wide</button><button data-view="1"><canvas></canvas>Balanced</button><button data-view="2"><canvas></canvas>Tight</button></div>
 </section>
 <section class="exposure">
@@ -69,5 +69,5 @@
 </main>
 <div role="status" id="toast" hidden></div>
 <dialog><div class="row"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
-<script src="icons.js?v=4.0"></script><script src="vision.js?v=4.0"></script><script src="scout.js?v=4.0"></script><script src="app.js?v=4.0"></script>
+<script src="icons.js?v=5.1"></script><script src="vision.js?v=5.1"></script><script src="scout.js?v=5.1"></script><script src="landscape.js?v=5.1"></script><script src="app.js?v=5.1"></script>
 </body></html>

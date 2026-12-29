@@ -8,12 +8,12 @@ try{Object.assign(prefs,JSON.parse(localStorage.getItem('sightline')))}catch{}
 function notice(s){clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3300)}
 function modal(title,html){
  if(countJob)cancelTimer()
- $('#title').textContent=title;content.innerHTML=html
+ dlg.classList.remove('sceneResult');$('#title').textContent=title;content.innerHTML=html
  if(!dlg.open)dlg.showModal()
  dlg.scrollTop=0
 }
 $('#close').onclick=()=>dlg.close()
-dlg.onclose=()=>{if(saveURL)URL.revokeObjectURL(saveURL);saveURL=null;content.replaceChildren()}
+dlg.onclose=()=>{stopScan();if(saveURL)URL.revokeObjectURL(saveURL);saveURL=null;content.replaceChildren()}
 dlg.onclick=e=>{if(e.target===dlg&& !inside(e,dlg.getBoundingClientRect()))dlg.close()}
 function inside(e,r){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
 let lockStart=null,locked=false
@@ -75,7 +75,7 @@ function renderOverlay(){
  $('#lines').hidden=!grid
  $('#grid').setAttribute('aria-pressed',grid)
  $('#lines').className=mode;$('#lines').style.setProperty('--g',mode==='thirds'?'33.3333%':'38.2%')
- $('#aimpoint').hidden=!stream||!target||shot?.lost
+ $('#aimpoint').hidden=!!subject?.landscape||!stream||!target||shot?.lost
  if(target){$('#aimpoint').style.left=100*target.x+'%';$('#aimpoint').style.top=100*target.y+'%'}
 }
 function update(){
@@ -101,6 +101,10 @@ function guide(){
  if(!shot){
    clearLock()
    if(scanAfter){head='Finding a frame';why='Hold the camera still for a moment.'}
+ }else if(subject?.landscape){
+   clearLock();symbol='scenery'
+   head=stream?'Scene locked':subject.landscape.report.name
+   why=sceneAdvice(subject.landscape.report,plan.proposals[choice],viewMoving)
  }else if(shot.lost){
    clearLock();head='Align by eye';why='Tracking paused. Your frame stays fixed until you choose New shot.'
  }else{
@@ -145,7 +149,7 @@ function choose(i){
    if(before+after>.84)return q[axis]
    return clamp(ideal[axis],before+.08,1-after-.08)
  }
- target={x:protect('x','width'),y:protect('y','height')}
+ target=subject.landscape?middle():{x:protect('x','width'),y:protect('y','height')}
  for(const b of all('aside [data-view]')){
    b.classList.toggle('active',+b.dataset.view===choice)
    b.setAttribute('aria-pressed',+b.dataset.view===choice)
@@ -154,7 +158,7 @@ function choose(i){
 }
 function rebuild(index){
  if(!subject)return
- plan=planFrames(scene,w/h,ratio,subject,mode)
+ plan=subject.landscape?scenePlan(subject.landscape):planFrames(scene,w/h,ratio,subject,mode)
  const i=index??plan.pick
  drawPreviews($('aside'),source,plan.proposals,i)
  choose(i)
@@ -164,7 +168,7 @@ function installShot(info,raw=read(),index,reference=raw){
  scene=raw
  subject=info
  point={...info.p}
- shot={rawPoint:{...point},position:point,ref:stream?patch(...reference,point):null,misses:0,lost:false}
+ shot={rawPoint:{...point},position:point,ref:stream&&!info.landscape?patch(...reference,point):null,misses:0,lost:false}
  rebuild(index)
 }
 function autoPick(){
@@ -184,7 +188,7 @@ function clearShot(){
 $('#newshot').onclick=()=>{
  cancelTimer()
  clearShot()
- notice('Tap a subject or choose AI frame')
+ notice('Tap a subject, or choose AI frame or Scene AI')
 }
 $('#auto').onclick=()=>{
  if(!shot){autoPick();return}
@@ -194,6 +198,10 @@ $('#auto').onclick=()=>{
 all('aside [data-view]').forEach(b=>b.onclick=()=>{if(!plan)autoPick();choose(+b.dataset.view)})
 function analyze(){
  if(scanAfter&&performance.now()>=scanAfter){autoPick();return}
+ if(shot&&subject?.landscape&&!document.body.classList.contains('big')){
+   if(performance.now()-lastMeter>500){histogram();lastMeter=performance.now()}
+   return
+ }
  if(!shot||shot.lost||!shot.ref||drag)return
  const raw=read()
  followShot(shot,raw)
@@ -212,6 +220,8 @@ function init(src,label){
  if(!src.parentNode)frame.prepend(src)
  w=src.videoWidth||src.naturalWidth;h=src.videoHeight||src.naturalHeight
  setText('#status',label)
+ $('#status').disabled=!!stream
+ $('#status').setAttribute('aria-label',stream?'Live camera':'Choose practice photo')
  document.body.classList.toggle('camera',!!stream)
  $('.dock').hidden=!!stream;$('#live').hidden=!stream;$('#delay').hidden=!stream
  ev=0;stopLevel();clearShot()
@@ -321,7 +331,7 @@ video.onresize=()=>{
    shot.lost=true
    const r=windowFor(w,h,ratio,1,{x:before.x+before.width/2,y:before.y+before.height/2})
    outline=crop=r;zoom=1;viewMoving=true
-   scene=read();plan=planFrames(scene,w/h,ratio,subject,mode)
+   scene=read();plan=subject.landscape?scenePlan(subject.landscape):planFrames(scene,w/h,ratio,subject,mode)
    drawPreviews($('aside'),source,plan.proposals,-1)
  }
  update()
@@ -364,7 +374,7 @@ function exportPhoto(){
 }
 async function save(){
  if(quiet||!w)return
- if(!shot)return notice('Tap a subject or choose AI frame first')
+ if(!shot)return notice('Tap a subject, or choose AI frame or Scene AI first')
  quiet=true
  try{
    const {blob,size}=await exportPhoto()
@@ -408,7 +418,7 @@ $('#settings').onclick=()=>{
    prefs[box.dataset.pref]=box.checked;try{localStorage.setItem('sightline',JSON.stringify(prefs))}catch{}
    schedule();update()
  })
- $('#restore').onclick=()=>{release();lastStill=null;init(sample,'Sample photo');dlg.close()}
+ $('#restore').onclick=practice
 }
 $('#tips').onclick=()=>{
  if(!w||!crop)return
@@ -426,9 +436,15 @@ $('#tips').onclick=()=>{
  draw(c)
  const pixels=c.getImageData(0,0,thumb.width,thumb.height).data
  if(ev)for(let i=0;i<pixels.length;i++)if(i%4!==3)pixels[i]*=2**ev
- let subject=point&&!shot?.lost&&!shot?.misses?project(point,crop):null
- if(subject&&(subject.x<0||subject.y<0||subject.x>1||subject.y>1))subject=null
- const tips=critique(pixels,thumb.width,thumb.height,subject,targetFor(subject||middle(),mode))
+ let detail=point&&!shot?.lost&&!shot?.misses?project(point,crop):null
+ if(subject?.landscape||detail&&(detail.x<0||detail.y<0||detail.x>1||detail.y>1))detail=null
+ const tips=critique(pixels,thumb.width,thumb.height,detail,targetFor(detail||middle(),mode))
+ if(subject?.landscape){
+   const {report}=subject.landscape
+   tips.pop()
+   if(tips[1]?.title==='Check the outline')tips[1]={title:'Check the corners',body:'Look around all four corners for distracting slivers of branches, signs or bright sky.'}
+   tips.unshift({title:report.name,body:sceneAdvice(report,plan.proposals[choice],viewMoving)})
+ }
  addInsights(tips,pixels,thumb.width,thumb.height)
  modal('Photo tips',tips.map(t=>'<section class="tip"><h3>'+t.title+'</h3><p>'+t.body+'</p></section>').join(''))
  content.prepend(preview)
@@ -495,7 +511,12 @@ async function aiFrame(){
    const photo=imageCanvas(source,whole,960),raw=read()
    const objects=normalizeDetections(await model.detect(photo,8,.38),photo.width,photo.height)
    if(!valid())return
-   if(!objects.length)return quick('No confident object match. These suggestions use local color and contrast.')
+   if(!objects.length){
+     modal('No clear subject','<p>Analyze the whole view with Scene AI, or use a quick crop based on color and contrast.</p><button class="primary" id="wholeView">Analyze scene</button><button id="quickColor">Quick crop</button>')
+     $('#wholeView').onclick=()=>scanScene(photo,raw)
+     $('#quickColor').onclick=()=>compare(photo,raw,[{p:salient(...raw)||middle()}],'Using local color and contrast.')
+     return
+   }
    compare(photo,raw,objects,'COCO-SSD found '+objects.length+(objects.length===1?' subject.':' subjects. Pick one to recompose.')+' Percentages show detection confidence.')
  }catch(e){
    console.warn('Subject detection unavailable',e)
@@ -513,7 +534,7 @@ function addInsights(tips,d,a,b){
    tips.push({title:'Check the horizon',body:tilt>1?'A long edge slopes '+tilt+'° '+(level.angle>0?'down':'up')+' to the right. If it is the horizon, level the camera until it looks horizontal.':'A strong horizontal edge looks level. Keep it away from the center unless you want a reflection or symmetry.'})
  }
  if(diagonal)tips.push({title:'Follow the diagonal',body:'A line slopes '+(diagonal.angle>0?'down':'up')+' to the right. Try shifting sideways so it leads from a corner toward your subject.'})
- if(!subject?.bounds||shot?.lost||shot?.misses)return
+ if(subject?.landscape||!subject?.bounds||shot?.lost||shot?.misses)return
  const r=subject.bounds,dx=point.x-subject.p.x,dy=point.y-subject.p.y
  const before=project({x:r.x+dx,y:r.y+dy},crop),after=project({x:r.x+r.width+dx,y:r.y+r.height+dy},crop)
  const cut=Math.min(before.x,before.y,1-after.x,1-after.y)<.015
@@ -577,9 +598,146 @@ function controls(){
  refresh()
 }
 $('#rule').onclick=$('#adjust').onclick=controls
-$('#help').onclick=()=>modal('Using Sightline','<h3>One large frame</h3><p>The bright area inside the corners is your final crop. Drag the image or choose a zoom. Choose New shot to clear the lock, then tap a subject. In camera mode, tap the timer to cycle through 3 seconds, 10 seconds and off. For an uncropped photo choose Original in the aspect menu.</p><h3>AI frame</h3><p>Choose a detected subject and compare three crops before applying one. A trained detector recognizes common objects. Local rules evaluate margins, edges and subject placement. If detection fails, color and contrast guide the crop.</p><h3>Line up the shot</h3><p>In the camera, follow the arrow to return the subject to its chosen position. The box stays locked. The level uses motion sensors when permitted, otherwise a line estimate or a horizontal reference. Photo tips explains what to look at.</p><h3>Quality and privacy</h3><p>Zoom and brightness are digital. Live photos use video resolution. For more detail, import an original from Camera. JPEG exports are capped at 12 MP and 4096 pixels per side. AI frame downloads TensorFlow.js from jsDelivr and COCO-SSD weights from Google. No photos are sent.</p>')
+$('#help').onclick=()=>modal('Using Sightline','<h3>One large frame</h3><p>The bright area inside the corners is your final crop. Drag the image or choose a zoom. Choose New shot to clear the lock, then tap a subject. In camera mode, tap the timer to cycle through 3 seconds, 10 seconds and off. For an uncropped photo choose Original in the aspect menu.</p><h3>Scene AI</h3><p>For a whole landscape, compare three frames with no target point. The map shows approximate DeepLab regions. Scene names come from the regions and colors. NIMA estimates the average human rating of each crop. The suggestion also weighs composition and clipping. Scans download model files from TensorFlow Hub and GitHub. Tap the sample menu to try a beach or mountain scene.</p><h3>AI frame</h3><p>Choose a detected subject and compare three crops before applying one. A trained detector recognizes common objects. Local rules evaluate margins, edges and subject placement. If detection fails, color and contrast guide the crop.</p><h3>Line up the shot</h3><p>In the camera, follow the arrow to return the subject to its chosen position. The box stays locked. The level uses motion sensors when permitted, otherwise a line estimate or a horizontal reference. Photo tips explains what to look at.</p><h3>Quality and privacy</h3><p>Zoom and brightness are digital. Live photos use video resolution. For more detail, import an original from Camera. JPEG exports are capped at 12 MP and 4096 pixels per side. AI frame downloads TensorFlow.js from jsDelivr and COCO-SSD weights from Google. No photos are sent.</p>')
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async r=>{
  offline=r.active?.scriptURL===new URL('sw.js',location.href).href&&!!await caches.match('./peak.jpg')
 }).catch(()=>{})
+let worker=null,jobTimer=null,lastMeter=0
+function stopScan(){
+ worker?.terminate();worker=null
+ clearTimeout(jobTimer)
+}
+function practice(){
+ modal('Practice photos','<div class="pair"><button class="practice" id="coast"><img src="palm.jpg" alt="">Palm beach</button><button class="practice" id="mountain"><img src="peak.jpg" alt="">Mountain lake</button></div><p>Try Scene AI on the beach, or AI frame on the hiker.</p>')
+ $('#coast').onclick=()=>loadPractice('palm.jpg','Palm beach')
+ $('#mountain').onclick=()=>loadPractice('peak.jpg','Sample photo')
+}
+async function loadPractice(url,name){
+ const img=url==='peak.jpg'?sample:new Image()
+ if(img!==sample){img.alt='Palm tree on a beach at sunset';img.src=url}
+ try{
+   await img.decode()
+   if(!dlg.open||!$('#coast'))return
+   release();lastStill=null;init(img,name)
+ }catch{notice('Practice photo unavailable')}
+}
+$('#status').onclick=practice
+function scenePlan(result){
+ if(result.format===ratio&&result.mode===mode&&Math.abs(result.aspect-w/h)<.001){
+   return {proposals:result.options,pick:result.pick,target:middle()}
+ }
+ const choices=scenePlans(result.mask||new Uint8Array(result.w*result.h),result.w,result.h,ratio,result.report,mode,w/h)
+ return {proposals:choices,pick:rankFrames(choices),target:middle()}
+}
+function paintMap(canvas,photo,result){
+ const {mask,w,h,report}=result
+ canvas.width=w;canvas.height=h
+ const ctx=canvas.getContext('2d')
+ ctx.drawImage(photo,0,0,w,h)
+ const image=ctx.getImageData(0,0,w,h)
+ const palette={}
+ for(const r of report.regions)palette[r.id]=[1,3,5].map(i=>parseInt(r.color.slice(i,i+2),16))
+ for(let k=0;k<mask.length;k++){
+   const c=palette[mask[k]]||[60,60,60]
+   for(let j=0;j<3;j++)image.data[k*4+j]=image.data[k*4+j]*.28+c[j]*.72
+ }
+ ctx.putImageData(image,0,0)
+}
+function sceneAdvice(report,option,adjusted=false){
+ if(!adjusted&&option.cut>.018)return 'This crop cuts into the tree. Try a wider frame or change the aspect ratio.'
+ return report.tip
+}
+function sceneResult(photo,raw,result){
+ const {report,options,mask,pick}=result
+ const scored=Number.isFinite(options[0].score)
+ modal('Scene AI','<div class="row"><span id="resultName"></span><button id="mapToggle">Region map</button></div><canvas id="large" class="tipPhoto" role="img"></canvas><div id="legend"></div>'+previewChoices()+'<p id="decision"></p><p id="resultsHelp"></p><button class="primary" id="applyScene">Use frame</button>')
+ dlg.classList.add('sceneResult')
+ setText('#resultName',report.name)
+ const mapBtn=$('#mapToggle'),preview=$('#large')
+ mapBtn.hidden=!mask
+ for(const region of report.regions){
+   const tag=document.createElement('span')
+   tag.textContent=region.name+' '+Math.round(region.part*100)+'%'
+   tag.style.setProperty('--swatch',region.color)
+   $('#legend').append(tag)
+ }
+ const status=[mask?'Areas refer to the full view.':'Region mapping unavailable.',scored?'NIMA ratings are estimates out of 10. The suggestion also considers framing.':'NIMA unavailable. Ranking by composition only.']
+ if(ev!==0)status.push('Scores use the original brightness.')
+ setText('#resultsHelp',status.join(' '))
+ let chosen=pick,showMap=false
+ function show(){
+   const option=options[chosen]
+   drawPreviews(content,photo,options,chosen)
+   mapBtn.setAttribute('aria-pressed',showMap)
+   mapBtn.textContent=showMap?'Crop preview':'Region map'
+   if(showMap){
+     paintMap(preview,photo,result);preview.style.filter='none'
+     preview.setAttribute('aria-label','Color-coded region map of the entire view')
+   }else{
+     const img=imageCanvas(photo,option.rect,540)
+     preview.width=img.width;preview.height=img.height
+     preview.getContext('2d').drawImage(img,0,0)
+     preview.style.filter='brightness('+2**ev+')'
+     preview.setAttribute('aria-label',labels[chosen]+' crop')
+   }
+   const warning=sceneAdvice(report,option)
+   setText('#decision',(chosen===pick?'Suggested · ':'')+warning)
+   setText('#applyScene','Use '+labels[chosen].toLowerCase()+' frame')
+ }
+ mapBtn.onclick=()=>{showMap=!showMap;show()}
+ all('#content [data-view]').forEach((b,i)=>{
+   if(scored){
+     const label=document.createElement('span');label.className='score'
+     label.textContent=options[i].score.toFixed(2)+' / 10';b.append(label)
+   }
+   b.onclick=()=>{chosen=i;showMap=false;show()}
+ })
+ $('#applyScene').onclick=()=>{
+   installShot({p:middle(),landscape:result},raw,chosen)
+   dlg.close();notice('Scene locked')
+ }
+ show()
+}
+function scanScene(photo=imageCanvas(source,whole,1050),raw=read()){
+ stopScan()
+ const id=++scanID,started=version,format=ratio,aspect=w/h,rule=mode
+ modal('Scene AI','<p id="scanStatus" role="status">Preparing your scene…</p><p>One image is analyzed on your device.'+(stream?' Keep the same view until you apply the crop.':'')+' The first scan downloads about 19 MB. You can close this window to cancel.</p><button id="skip">Use quick framing</button>')
+ function valid(){return id===scanID&&dlg.open&&!!$('#scanStatus')}
+ let finished=false
+ function fallback(){
+   if(!valid())return
+   stopScan()
+   const report={name:'Whole scene',regions:[],tip:'Compare the three crops by eye. No subject has been selected.',boundary:null,sky:0,stand:null}
+   const options=scenePlans(new Uint8Array(128*96),128,96,format,report,rule,aspect)
+   sceneResult(photo,raw,{options,pick:rankFrames(options),report,w:128,h:96,format,aspect,mode:rule})
+ }
+ $('#skip').onclick=fallback
+ function fail(){
+   if(!valid()||finished)return
+   finished=true
+   stopScan()
+   setText('#scanStatus','The models could not finish. Check your connection or use quick framing.')
+   const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=()=>scanScene(photo,raw)
+   content.append(retry)
+ }
+ const frameImage=imageCanvas(photo,whole,prefs.power?321:513)
+ const pixels=new Uint8Array(frameImage.getContext('2d').getImageData(0,0,frameImage.width,frameImage.height).data.buffer)
+ try{
+   worker=new Worker('./scene-worker.js?v=5.1')
+   worker.onerror=fail
+   worker.onmessage=({data})=>{
+     if(!valid()||finished)return
+     if(started!==version){stopScan();dlg.close();notice('Camera view changed. Scan again.');return}
+     if(data.status){setText('#scanStatus',data.status);return}
+     if(data.failed)return fail()
+     stopScan()
+     sceneResult(photo,raw,{...data,format,aspect,mode:rule})
+   }
+   worker.postMessage({pixels,w:frameImage.width,h:frameImage.height,aspect,format,rule},[pixels.buffer])
+   jobTimer=setTimeout(fail,110000)
+ }catch{fail()}
+}
+$('#scene').onclick=$('#quickScene').onclick=()=>{if(w)scanScene()}
+
 if(sample.complete&&sample.naturalWidth)init(sample,kind)
 else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}

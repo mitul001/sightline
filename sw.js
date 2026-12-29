@@ -1,5 +1,5 @@
-const cacheName='sightline-4.0'
-const assets=['./','./index.html','./app.js?v=4.0','./vision.js?v=4.0','./style.css?v=4.0','./scout.js?v=4.0','./icons.js?v=4.0','./icon.png','./icon.svg','./peak.jpg','./app.webmanifest']
+const cacheName='sightline-5.1'
+const assets=['./','./index.html','./landscape.js?v=5.1','./scene-worker.js?v=5.1','./app.js?v=5.1','./vision.js?v=5.1','./style.css?v=5.1','./scout.js?v=5.1','./icons.js?v=5.1','./icon.png','./icon.svg','./peak.jpg','./palm.jpg','./app.webmanifest']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))
@@ -23,7 +23,7 @@ self.addEventListener('fetch',e=>{
 // The optional model is never part of the initial install.
 self.addEventListener('fetch',e=>{
  const url=e.request.url
- if(e.request.method!=='GET'||!['https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/','https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/','https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/','https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/'].some(prefix=>url.startsWith(prefix)))return
+ if(e.request.method!=='GET'||!['https://tfhub.dev/tensorflow/tfjs-model/deeplab/ade20k/1/quantized/1/1/','https://raw.githubusercontent.com/idealo/image-quality-assessment/dceaf7c2d218bc6e80b21d6e147e3b56a21b7f31/models/MobileNet/weights_mobilenet_aesthetic_0.07.hdf5','https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/','https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/','https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/','https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/'].some(prefix=>url.startsWith(prefix)))return
  e.respondWith((async()=>{
    const cache=await caches.open('sightline-model-ssd-1')
    const saved=await cache.match(e.request)

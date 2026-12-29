@@ -167,3 +167,33 @@ body.big{overflow:hidden}
 button:disabled{opacity:.55;cursor:default}
 @media(max-width:375px){#delay.active i{display:none}}
 @media(max-width:340px){.camera #status{font-size:0;gap:0}}
+#status{background:none;padding:0 4px;gap:7px}
+#status:not(:disabled):after{content:"";width:6px;height:6px;margin-left:2px;border:solid;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
+#status:disabled{opacity:1}
+#scene,#quickScene{border:1px solid #a8d36173;color:var(--lime);background:#2a3223}
+.comp .row{gap:5px;flex-wrap:wrap}
+#auto{margin-left:auto;font-size:13px;min-height:34px;padding:0 7px}
+#auto svg{width:16px}
+#auto i{display:none}
+.note{font-size:13px;line-height:1.4}
+#quick #hint{font-size:13px}
+#quick #hint i svg{width:17px}
+.sceneResult{width:min(95vw,455px)}
+.sceneResult .choices button{gap:5px;padding-bottom:6px}
+.sceneResult .choices{margin-top:10px}
+.sceneResult .choices canvas{max-height:78px}
+.sceneResult .tipPhoto{max-height:24svh;margin:10px auto}
+.sceneResult .score{font-size:13px;font-weight:550;color:var(--lime);font-variant-numeric:tabular-nums}
+#legend{display:flex;flex-wrap:wrap;gap:5px 13px;margin:8px 0;justify-content:center}
+#legend span{font-size:13px;display:inline-flex;align-items:center;gap:5px}
+#legend span:before{content:"";width:9px;height:9px;background:var(--swatch);border-radius:3px}
+#mapToggle{font-size:13px;min-height:34px;margin:0;color:var(--lime)}
+#resultName{font-size:16px;font-weight:600}
+#scanStatus{font-size:16px;color:var(--lime);margin-top:16px}
+#resultsHelp{font-size:13px;line-height:1.4}
+dialog .pair{margin-top:8px}
+dialog .pair button{margin:0}
+dialog .pair img{width:100%;max-height:160px;object-fit:cover;margin:0;border-radius:7px}
+dialog .pair button.practice{flex-direction:column;padding:6px 6px 12px;gap:10px}
+@media(max-width:450px){#quick button{padding:0 7px;font-size:13px}#quickAI i{display:none}.sceneResult .tipPhoto{max-height:22svh}#quick #hint{gap:3px}}
+@media(max-width:358px){#quickAI i,#quick #hint i{display:none}.comp h2{font-size:15px}#auto span{display:none}#auto i{display:flex}.controls #status{font-size:12px}}
