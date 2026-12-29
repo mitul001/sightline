@@ -1,47 +1,46 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sightline — Camera Coach</title>
-<meta name="theme-color" content="#101112"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sightline — Camera Coach</title><meta name="theme-color" content="#101112">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="referrer" content="no-referrer">
 <link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4.0">
 </head><body>
 <header><div class="wrap">
-<h1><img src="icon.svg" alt="">Sightline</h1>
-<div class="spacer"></div><span class="private"><i data-i="shield"></i>On-device processing</span>
+<h1><img src="icon.svg" alt="">Sightline</h1><div class="spacer"></div>
+<span class="private"><i data-i="shield"></i>On-device processing</span>
 <button id="help" aria-label="How to use Sightline"><i data-i="help"></i></button>
 <button id="settings" aria-label="Settings"><i data-i="settings"></i></button>
 </div></header>
 <main class="wrap">
 <section class="studio">
-<div id="stage">
+<div class="controls">
+<span id="status">Sample photo</span><div class="spacer"></div>
+<button id="delay" aria-label="Shutter timer" hidden><i data-i="timer"></i><span></span></button>
+<button id="ratio" aria-label="Aspect ratio">1:1</button>
+<button id="grid" aria-label="Toggle grid" aria-pressed="true"><i data-i="grid"></i></button>
+<button id="level" aria-label="Show level" aria-pressed="false"><i data-i="level"></i></button>
+<button id="expand" aria-label="Expand viewfinder"><i data-i="expand"></i></button>
+</div>
+<div id="stage"><div id="countdown" hidden role="status"></div>
 <div id="frame">
 <img src="peak.jpg" id="sample" alt="Hiker above a mountain lake">
 <video playsinline muted autoplay hidden></video>
-<div id="lines"></div>
-<div id="trail" aria-hidden="true" hidden></div>
-<div id="goal" aria-hidden="true" hidden><b></b><b></b><b></b><b></b><span></span></div>
-<div id="mark" aria-hidden="true" hidden></div>
+<div id="box" hidden><div id="lines"></div><b></b><b></b><b></b><b></b><span id="aimpoint"></span></div>
+<div id="spirit" hidden><span></span><output></output></div>
 </div>
-<div id="hint" hidden><i></i><span></span></div>
-<div class="tools"><span id="status">Sample photo</span><div class="spacer"></div>
-<button id="ratio" aria-label="Change aspect ratio">4:3</button>
-<button id="grid" aria-label="Toggle grid" aria-pressed="true"><i data-i="grid"></i></button>
-<button id="expand" aria-label="Expand viewfinder"><i data-i="expand"></i></button></div>
-<button id="quick" hidden aria-label="Auto frame"><i data-i="focus"></i></button><div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
 </div>
-<div class="shotbar">
-<span id="pin">Shot locked</span>
-<button id="tips"><i data-i="spark"></i>Photo tips</button>
-<button id="newshot"><i data-i="reset"></i><span>Find new shot</span></button>
+<div id="quick"><button id="quickAI"><i data-i="spark"></i>AI frame</button><div id="hint"><i></i><span></span></div><button id="adjust" aria-label="Camera controls"><i data-i="settings"></i></button></div>
+<div class="under">
+<button id="newshot" title="Clear the shot and pick a new subject"><i data-i="reset"></i><span>New shot</span></button>
+<div id="zooms"><button data-z="1">1×</button><button data-z="1.5">1.5×</button><button data-z="2">2×</button></div>
+<button id="tips"><i data-i="bulb"></i>Photo tips</button>
 </div>
 <div class="dock">
 <button class="primary" id="start" aria-label="Open camera"><i data-i="camera"></i><span><span class="wide">Open </span>camera</span></button>
 <button id="import" aria-label="Import photo"><i data-i="image"></i><span>Import<span class="wide"> photo</span></span></button>
-<input hidden type="file" accept="image/*" id="file">
-<div class="spacer"></div>
-<button id="reset" aria-label="Reset adjustments"><i data-i="reset"></i></button>
-<button id="save" aria-label="Save photo"><i data-i="save"></i><span>Save</span></button>
+<input hidden type="file" accept="image/*" id="file"><div class="spacer"></div>
+<button id="save" aria-label="Save photo"><i data-i="save"></i>Save</button>
 </div>
 <div class="dock" id="live" hidden>
 <button id="stop" aria-label="Close camera"><i data-i="close"></i></button>
@@ -51,25 +50,24 @@
 </section>
 <aside>
 <section class="coach">
-<div class="row"><h2><i data-i="spark"></i>Frame coach</h2><button id="coach" role="switch" aria-checked="true" aria-label="Frame coach"></button></div>
-<div class="advice"><div class="row"><i data-i="arrow" id="direction"></i><strong id="action" role="status">Tap your subject</strong></div>
+<div class="row"><h2>Frame coach</h2><span id="pin"></span></div>
+<div class="advice"><div class="row"><i data-i="focus" id="direction"></i><strong id="action" role="status">Finding your frame</strong></div>
 <p id="why"></p></div>
-<button id="auto"><i data-i="focus"></i><span>Auto frame</span></button>
+<div class="pair"><button id="ai"><i data-i="spark"></i>AI frame</button><button id="auto"><i data-i="focus"></i><span>Auto frame</span></button></div>
 </section>
 <section class="comp">
-<h2>Composition</h2>
-<div class="choices"><button data-mode="thirds"><i data-i="thirds"></i>Thirds</button><button data-mode="center"><i data-i="center"></i>Center</button><button data-mode="golden"><i data-i="golden"></i>Golden</button></div>
+<div class="row"><h2>Composition</h2><button id="rule">Thirds</button></div>
+<div class="choices"><button data-view="0"><canvas></canvas>Wide</button><button data-view="1"><canvas></canvas>Balanced</button><button data-view="2"><canvas></canvas>Tight</button></div>
 </section>
 <section class="exposure">
-<div class="row"><h2>Exposure</h2><output id="ev"></output></div>
-<canvas width="600" height="120" aria-label="Brightness histogram"></canvas>
+<div class="row"><h2>Exposure</h2><button id="zero" aria-label="Reset exposure">0.0 EV</button></div>
+<canvas id="hist" width="600" height="100" aria-label="Brightness histogram"></canvas>
 <div class="slider"><i data-i="sun"></i><input aria-label="Exposure adjustment" id="light" type="range" min="-2" max="2" value="0" step="0.1"><i data-i="sun"></i></div>
-<div class="row meta"><span>−2</span><button id="zero" aria-label="Reset exposure">0</button><span>+2</span></div>
 <p id="lightTip"></p>
 </section>
 </aside>
 </main>
 <div role="status" id="toast" hidden></div>
 <dialog><div class="row"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="close"></i></button></div><div id="content"></div></dialog>
-<script src="icons.js"></script><script src="vision.js?v=3"></script><script src="app.js?v=3"></script>
+<script src="icons.js?v=4.0"></script><script src="vision.js?v=4.0"></script><script src="scout.js?v=4.0"></script><script src="app.js?v=4.0"></script>
 </body></html>

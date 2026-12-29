@@ -1,125 +1,26 @@
 const $=s=>document.querySelector(s),all=s=>document.querySelectorAll(s)
 const sample=$('#sample'),video=$('video'),stage=$('#stage'),frame=$('#frame'),dlg=$('dialog'),content=$('#content')
 const middle=()=>({x:.5,y:.5}),buf=document.createElement('canvas'),ctx=buf.getContext('2d',{willReadFrequently:true})
-let source=sample,kind='Sample photo',w,h,ratio,zoom=1,center=middle(),crop,point,target,mode='thirds',coach=true,grid=true,ev=0,undo
+let source=sample,kind='Sample photo',w,h,ratio=1,zoom=1,crop,point,target,mode='thirds',grid=true,ev=0
 let shot=null,scanAfter=0,stream,facing='environment',loop,timer,session=0,saveURL,offline=false,lastStill,quiet=false
 const prefs={power:false,quality:true,guide:true}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('sightline')))}catch{}
 function notice(s){clearTimeout(timer);$('#toast').textContent=s;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3300)}
 function modal(title,html){
+ if(countJob)cancelTimer()
  $('#title').textContent=title;content.innerHTML=html
  if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0
 }
 $('#close').onclick=()=>dlg.close()
 dlg.onclose=()=>{if(saveURL)URL.revokeObjectURL(saveURL);saveURL=null;content.replaceChildren()}
 dlg.onclick=e=>{if(e.target===dlg&& !inside(e,dlg.getBoundingClientRect()))dlg.close()}
 function inside(e,r){return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom}
-function base(){return windowFor(w,h,ratio,1,middle())}
-function update(){
- if(!w)return
- stage.style.setProperty('--aspect',ratio)
- const width=Math.min(stage.clientWidth,stage.clientHeight*ratio)
- viewWidth=width;viewHeight=width/ratio
- frame.style.setProperty('--box',clamp(Math.min(viewWidth,viewHeight)*.165,40,110)+'px')
- frame.style.width=width+'px';frame.style.height=width/ratio+'px'
- crop=windowFor(w,h,ratio,zoom,center)
- Object.assign(source.style,{width:100/crop.width+'%',height:100/crop.height+'%',left:-100*crop.x/crop.width+'%',top:-100*crop.y/crop.height+'%',filter:'brightness('+2**ev+')'})
- $('#light').style.setProperty('--pos',(ev+2)*25+'%')
- $('#light').value=ev;$('#ev').textContent=(ev>0?'+':'')+ev.toFixed(1)+' EV'
- $('#lines').hidden=!grid
- $('#lines').className=mode;$('#lines').style.setProperty('--g',mode==='thirds'?'33.3333%':'38.2%')
- $('#grid').setAttribute('aria-pressed',grid)
- $('#coach').setAttribute('aria-checked',coach)
- all('[data-mode]').forEach(b=>{const v=b.dataset.mode===mode;b.classList.toggle('active',v);b.setAttribute('aria-pressed',v)})
- all('[data-z]').forEach(b=>{
-
-   b.textContent=b.dataset.z+'×'
-   b.classList.toggle('active',zoom===+b.dataset.z)
- })
- $('#auto span').textContent=undo?'Undo framing · '+zoom.toFixed(2)+'×':'Auto frame'
- guide()
- if(!stream)histogram()
-}
-new ResizeObserver(update).observe(stage)
-function place(id,p){
- const el=$(id);el.hidden=!p
- if(p){el.style.left=p.x*100+'%';el.style.top=p.y*100+'%'}
-}
-let lockStart=null,locked=false,viewWidth=0,viewHeight=0
+let lockStart=null,locked=false
 function clearLock(){lockStart=null;locked=false}
-function drawSquares(p){
- place('#mark',stream?null:p)
- place('#goal',coach?target:null)
- const line=$('#trail')
- line.hidden=true
- if(stream||!p||locked)return
- const x=(target.x-p.x)*viewWidth,y=(target.y-p.y)*viewHeight
- const length=Math.hypot(x,y)
- if(length<22)return
- place('#trail',p)
- line.style.width=length-16+'px'
- line.style.transform='translateY(-1px) rotate('+Math.atan2(y,x)+'rad) translateX(8px)'
-}
 function cue(el,symbol,angle){
  if(el.dataset.current!==symbol){icon(el,symbol);el.dataset.current=symbol}
  el.style.transform='rotate('+angle+'deg)'
-}
-function guide(){
- const p=point&&project(point,crop)
- const visible=p&&p.x>=0&&p.y>=0&&p.x<=1&&p.y<=1
- const lost=shot?.lost
- const valid=coach&&visible&&!lost
- const selecting=!target
- const pin=!coach?'Paused':selecting?(scanAfter?'Scanning':'Pick a point'):'Shot locked'
- if($('#pin').textContent!==pin)$('#pin').textContent=pin
- const button=selecting?'Auto pick':'Find new shot'
- if($('#newshot span').textContent!==button)$('#newshot span').textContent=button
- let head='Tap your subject',desc='Tap the detail you want to frame, or choose Auto pick.',symbol='focus',angle=0
- if(!valid){
-   clearLock()
-   if(!coach){head='Coach paused';desc='Turn on the coach for framing suggestions.'}
-   else if(scanAfter){head='Finding a shot';desc='Hold the camera still for a moment.'}
-   else if(target){head='Align by eye';desc='The subject is out of view or tracking is uncertain. Your square stays fixed until you choose Find new shot.'}
- }else{
-   const a=aim(p,target,ratio,!!stream,locked)
-   if(shot?.misses)a.close=false
-   if(!a.close)clearLock()
-   else{
-     lockStart??=performance.now()
-     locked=!stream||performance.now()-lockStart>=350
-   }
-   const goal=mode==='center'?'center':mode==='golden'?'golden ratio intersection':'thirds intersection'
-   if(shot?.misses){head='Hold steady';desc='Checking the original subject. The square stays fixed.'}
-   else if(locked){
-     head=stream?'Ready to shoot':'Frame aligned'
-     symbol='check'
-     desc=stream?'Your subject is in the fixed square. Tap the shutter.':'Your subject is near the '+goal+'. Save the photo or try another composition.'
-   }else if(a.close){
-     head='Hold steady';desc='Keep the subject inside the square for a moment.'
-   }else{
-     const limit=!stream&&fit(point,target,base()).zoom>=2.5
-     head=(stream?(a.dir==='up'||a.dir==='down'?'Tilt ':'Move '):'Drag ')+a.dir
-     symbol='arrow';angle=a.angle
-     desc=stream?'Follow the arrow to bring the original subject into the fixed square.':limit?'This subject is near the edge. Try another point if the crop reaches its limit.':'Drag the white dot into the fixed square, or use Auto frame.'
-   }
- }
- const state=locked?'ready':lockStart!==null?'hold':'aim'
- if(document.body.dataset.lock!==state)document.body.dataset.lock=state
- drawSquares(valid?p:null)
- cue($('#direction'),symbol,angle)
- cue($('#hint i'),symbol,angle)
- if($('#action').textContent!==head)$('#action').textContent=head
- if($('#why').textContent!==desc)$('#why').textContent=desc
- if($('#hint span').textContent!==head)$('#hint span').textContent=head
- $('#hint').classList.toggle('low',!!(target&&target.y<.39))
- $('#hint').hidden=!coach||!prefs.guide
- $('#auto').hidden=!coach||(!valid&&!undo)
- $('#quick').hidden=!stream||$('#auto').hidden||(!undo&&locked)
- if($('#quick').dataset.undo!==String(!!undo)){
-   $('#quick').dataset.undo=String(!!undo)
-   $('#quick').setAttribute('aria-label',undo?'Undo framing':'Auto frame')
-   icon($('#quick i'),undo?'reset':'focus')
- }
 }
 function read(){
  const scale=128/Math.max(w,h)
@@ -127,47 +28,6 @@ function read(){
  if(buf.width!==a||buf.height!==b){buf.width=a;buf.height=b}
  ctx.drawImage(source,0,0,a,b)
  return [ctx.getImageData(0,0,a,b).data,a,b]
-}
-function anchor(p,raw){
- if(target||!p)return
- clearLock()
- scanAfter=0
- point={...p}
- target=Object.freeze(targetFor(project(point,crop),mode))
- shot={rawPoint:{...p},position:point,ref:stream?patch(...raw,p):null,misses:0,lost:false}
-}
-function forgetShot(){
- scanAfter=0
- shot=point=target=null
- undo=null
- clearLock()
-}
-function pick(raw){
- if(target)return
- const [,a,b]=raw
- const full=crop.width===1&&crop.height===1
- if(full){
-   anchor(source===sample?{x:.596,y:.579}:salient(...raw),raw)
- }else{
-   const x=Math.floor(crop.x*a),y=Math.floor(crop.y*b)
-   const width=Math.floor(a*crop.width),height=Math.floor(b*crop.height)
-   const part=ctx.getImageData(x,y,width,height)
-   const found=salient(part.data,width,height)
-   if(found)anchor({x:(x+found.x*width)/a,y:(y+found.y*height)/b},raw)
- }
-}
-$('#newshot').onclick=()=>{
- if(!w)return
- coach=true
- if(target){
-   forgetShot()
-   notice('Tap your subject or choose Auto pick')
- }else{
-   scanAfter=0
-   pick(read())
-   if(!target)notice('Tap a detail to set the square')
- }
- update()
 }
 function histogram(raw=read()){
  const [d,a,b]=raw,bins=new Uint16Array(80),gain=2**ev
@@ -177,129 +37,243 @@ function histogram(raw=read()){
    const lum=.2126*Math.min(255,d[k]*gain)+.7152*Math.min(255,d[k+1]*gain)+.0722*Math.min(255,d[k+2]*gain)
    bins[Math.floor(lum*80/256)]++;n++;if(lum>=251)bright++;if(lum<9)black++
  }
- const c=$('canvas').getContext('2d'),peak=Math.max(...bins,1)
- c.clearRect(0,0,600,120);c.fillStyle='#adb2b7'
- bins.forEach((v,i)=>{const size=112*(v/peak)**.67;c.fillRect(i*7.5,120-size,6.5,size)})
+ const c=$('#hist').getContext('2d'),peak=Math.max(...bins,1)
+ c.clearRect(0,0,600,100);c.fillStyle='#adb2b7'
+ bins.forEach((v,i)=>{const size=94*(v/peak)**.67;c.fillRect(i*7.5,100-size,6.5,size)})
  $('#lightTip').textContent=bright/n>.04?'Bright areas are clipping. Try −0.3 EV.':black/n>.19?'Deep shadows. Try raising brightness.':'Highlights look balanced.'
 }
-function analyze(){
- if(document.body.classList.contains('big')&&(!coach||shot?.lost||(!shot&&!scanAfter)))return
- const raw=read()
- if(scanAfter&&performance.now()>=scanAfter&&!target){
-   scanAfter=0
-   pick(raw)
- }else if(coach&&stream&&shot?.ref&&!shot.lost){
-   followShot(shot,raw)
+const labels=['Wide','Balanced','Tight'],ruleNames={thirds:'Thirds',center:'Center',golden:'Golden'}
+const box=$('#box')
+let subject,plan,outline,choice=1,version=0,scene,levelOn=false,drag=null,viewMoving=false,scanID=0
+function setText(s,t){if($(s).textContent!==t)$(s).textContent=t}
+function imageCanvas(src,rect,max=640){
+ const out=document.createElement('canvas'),sw=src.naturalWidth||src.videoWidth||src.width,sh=src.naturalHeight||src.videoHeight||src.height
+ const a=sw*rect.width,b=sh*rect.height,k=Math.min(1,max/Math.max(a,b))
+ out.width=Math.max(1,Math.round(a*k));out.height=Math.max(1,Math.round(b*k))
+ out.getContext('2d').drawImage(src,rect.x*sw,rect.y*sh,a,b,0,0,out.width,out.height)
+ return out
+}
+const whole={x:0,y:0,width:1,height:1}
+function drawPreviews(scope,src,options,selected){
+ scope.querySelectorAll('[data-view]').forEach(btn=>{
+   const i=+btn.dataset.view,c=btn.querySelector('canvas')
+   const img=imageCanvas(src,options[i].rect,240)
+   c.width=img.width;c.height=img.height
+   c.getContext('2d').drawImage(img,0,0)
+   c.style.filter='brightness('+2**ev+')'
+   btn.classList.toggle('active',i===selected)
+   btn.setAttribute('aria-pressed',i===selected)
+ })
+}
+function renderOverlay(){
+ const width=Math.min(stage.clientWidth,stage.clientHeight*w/h)
+ frame.style.width=width+'px';frame.style.height=width*h/w+'px'
+ // The box stays in screen coordinates. Only the underlying image moves.
+ Object.assign(source.style,{width:100*zoom+'%',height:100*zoom+'%',left:100*(outline.x-crop.x*zoom)+'%',top:100*(outline.y-crop.y*zoom)+'%',filter:'brightness('+2**ev+')'})
+ box.hidden=!shot
+ Object.assign(box.style,{left:outline.x*100+'%',top:outline.y*100+'%',width:outline.width*100+'%',height:outline.height*100+'%'})
+ $('#lines').hidden=!grid
+ $('#grid').setAttribute('aria-pressed',grid)
+ $('#lines').className=mode;$('#lines').style.setProperty('--g',mode==='thirds'?'33.3333%':'38.2%')
+ $('#aimpoint').hidden=!stream||!target||shot?.lost
+ if(target){$('#aimpoint').style.left=100*target.x+'%';$('#aimpoint').style.top=100*target.y+'%'}
+}
+function update(){
+ if(!w||!crop)return
+ stage.style.setProperty('--view',w/h)
+ renderOverlay()
+ $('#light').style.setProperty('--pos',(ev+2)*25+'%')
+ $('#light').value=ev;setText('#zero',(ev>0?'+':'')+ev.toFixed(1)+' EV')
+ setText('#rule',ruleNames[mode])
+ $('aside').inert=document.body.classList.contains('big')
+ $('header').inert=document.body.classList.contains('big')
+ for(const btn of all('[data-z]')){
+   btn.classList.toggle('active',zoom===+btn.dataset.z)
+   btn.setAttribute('aria-pressed',zoom===+btn.dataset.z)
+   btn.disabled=!shot
  }
+ if(!stream&&!drag)histogram()
+ guide()
+}
+new ResizeObserver(()=>{if(crop)renderOverlay()}).observe(stage)
+function guide(){
+ let head='Pick a subject',why='Tap a detail in the image or let Auto frame choose a subject.',symbol='focus',angle=0
+ if(!shot){
+   clearLock()
+   if(scanAfter){head='Finding a frame';why='Hold the camera still for a moment.'}
+ }else if(shot.lost){
+   clearLock();head='Align by eye';why='Tracking paused. Your frame stays fixed until you choose New shot.'
+ }else{
+   const aimAt=aim(project(point,crop),target,ratio,!!stream,locked)
+   if(shot.misses||!aimAt.close)clearLock()
+   else{lockStart??=performance.now();locked=!stream||performance.now()-lockStart>=400}
+   if(shot.misses||stream&&aimAt.close&&!locked){head='Hold steady';why='Keep your subject in place for a moment.'}
+   else if(stream&&!locked){
+     head='Move '+aimAt.dir;symbol='arrow';angle=aimAt.angle
+     why='Follow the arrow until your subject reaches the green dot. The box stays fixed.'
+   }else{
+     head=stream?'Ready to shoot':viewMoving?'Custom crop':labels[choice]+' frame';symbol='check'
+     why=stream?'Press the shutter to capture the area inside the box.':'Drag the photo to adjust the crop. Only the area inside the box will be saved.'
+     if(!viewMoving&&!stream&&subject.label)why='Framed around '+article(subject.label)+'. Drag to fine-tune the crop or compare the other views.'
+   }
+ }
+ const pin=shot?'Locked':'Unlocked'
+ if($('#pin').dataset.state!==pin){
+   $('#pin').dataset.state=pin;$('#pin').innerHTML='<i></i>'+pin
+   icon($('#pin i'),shot?'lock':'focus')
+ }
+ document.body.dataset.ready=String(locked)
+ setText('#action',head);setText('#why',why);setText('#hint span',head)
+ cue($('#direction'),symbol,angle);cue($('#hint i'),symbol,angle)
+ $('#hint').hidden=!prefs.guide
+ setText('#auto span',shot&&(viewMoving||choice!==plan.pick)?'Reset crop':'Auto frame')
+ $('#newshot').disabled=!shot&&!scanAfter
+}
+function article(label){return (/^[aeiou]/i.test(label)?'an ':'a ')+label}
+function choose(i){
+ if(!plan)return
+ choice=i;outline={...plan.proposals[i].rect};crop={...outline}
+ zoom=1;viewMoving=false;clearLock()
+ // Preserve a protected subject if the ideal intersection cannot fit.
+ const q=project(subject.p,crop),ideal=plan.target
+ // Leave detected subjects fully in frame when a strict thirds placement would clip them.
+ const bounds=subject.bounds
+ const protect=(axis,size)=>{
+   if(!bounds)return ideal[axis]
+   const before=(subject.p[axis]-bounds[axis])/crop[size]
+   const after=bounds[size]/crop[size]-before
+   if(before+after>.84)return q[axis]
+   return clamp(ideal[axis],before+.08,1-after-.08)
+ }
+ target={x:protect('x','width'),y:protect('y','height')}
+ for(const b of all('aside [data-view]')){
+   b.classList.toggle('active',+b.dataset.view===choice)
+   b.setAttribute('aria-pressed',+b.dataset.view===choice)
+ }
+ update()
+}
+function rebuild(index){
+ if(!subject)return
+ plan=planFrames(scene,w/h,ratio,subject,mode)
+ const i=index??plan.pick
+ drawPreviews($('aside'),source,plan.proposals,i)
+ choose(i)
+}
+function installShot(info,raw=read(),index,reference=raw){
+ scanAfter=0
+ scene=raw
+ subject=info
+ point={...info.p}
+ shot={rawPoint:{...point},position:point,ref:stream?patch(...reference,point):null,misses:0,lost:false}
+ rebuild(index)
+}
+function autoPick(){
+ const raw=read(),p=source===sample?{x:.596,y:.579}:salient(...raw)
+ installShot({p:p||middle(),neutral:!p},raw)
+ if(!p&&stream){shot.lost=true;guide()}
+}
+function clearShot(){
+ scanAfter=0;subject=point=shot=target=plan=null
+ crop=outline={...whole};zoom=1;viewMoving=false;clearLock()
+ for(const b of all('aside [data-view]')){
+   b.classList.remove('active');b.setAttribute('aria-pressed',false)
+   b.querySelector('canvas').width=1
+ }
+ update()
+}
+$('#newshot').onclick=()=>{
+ cancelTimer()
+ clearShot()
+ notice('Tap a subject or choose AI frame')
+}
+$('#auto').onclick=()=>{
+ if(!shot){autoPick();return}
+ if(!viewMoving&&choice===plan.pick){notice('Suggested crop already applied');return}
+ choose(plan.pick)
+}
+all('aside [data-view]').forEach(b=>b.onclick=()=>{if(!plan)autoPick();choose(+b.dataset.view)})
+function analyze(){
+ if(scanAfter&&performance.now()>=scanAfter){autoPick();return}
+ if(!shot||shot.lost||!shot.ref||drag)return
+ const raw=read()
+ followShot(shot,raw)
  guide()
  if(!document.body.classList.contains('big'))histogram(raw)
 }
 function schedule(){
  clearInterval(loop)
- if(stream)loop=setInterval(()=>{if(!dlg.open&&!document.hidden&&video.readyState>=2&&!quiet)analyze()},prefs.power?420:155)
+ if(stream)loop=setInterval(()=>{if(!dlg.open&&!document.hidden&&video.readyState>=2&&!quiet)analyze()},prefs.power?400:140)
 }
 function init(src,label){
+ version++;scanID++;drag=null
+ if(dlg.open)dlg.close()
  if(source!==src){source.hidden=true;if(source!==video&&source!==sample)source.remove()}
  source=src;kind=label;source.hidden=false
  if(!src.parentNode)frame.prepend(src)
  w=src.videoWidth||src.naturalWidth;h=src.videoHeight||src.naturalHeight
- $('#status').textContent=label
+ setText('#status',label)
  document.body.classList.toggle('camera',!!stream)
- $('.dock').hidden=!!stream;$('#live').hidden=!stream
- zoom=1;center=middle();ev=0;forgetShot();ratio=w/h
- $('#ratio').textContent=Math.abs(ratio-4/3)<.01?'4:3':Math.abs(ratio-.75)<.01?'3:4':'Original'
- crop=base()
- const raw=read()
- if(stream)scanAfter=performance.now()+650
- else pick(raw)
- update();histogram(raw);schedule()
+ $('.dock').hidden=!!stream;$('#live').hidden=!stream;$('#delay').hidden=!stream
+ ev=0;stopLevel();clearShot()
+ if(stream){scanAfter=performance.now()+650;guide()}
+ else autoPick()
+ schedule()
 }
-if(sample.complete&&sample.naturalWidth)init(sample,kind)
-else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}
-function resetFrame(){
- clearLock()
- center=middle();zoom=1;undo=null;crop=base()
-
+function zoomTo(z){
+ if(!shot)return
+ const c={x:crop.x+crop.width*.5,y:crop.y+crop.height*.5}
+ zoom=z
+ const width=outline.width/z,height=outline.height/z
+ crop={x:clamp(c.x-width/2,0,1-width),y:clamp(c.y-height/2,0,1-height),width,height}
+ viewMoving=true;update()
 }
-$('#reset').onclick=()=>{
- ratio=w/h;ev=0;resetFrame()
- $('#ratio').textContent='Original'
- update();notice('Crop and exposure reset')
-}
-$('#coach').onclick=()=>{
- coach=!coach
-
- update()
-}
+all('[data-z]').forEach(b=>b.onclick=()=>zoomTo(+b.dataset.z))
 $('#grid').onclick=()=>{grid=!grid;update()}
 $('#expand').onclick=()=>{document.body.classList.toggle('big');update()}
-document.onkeydown=e=>{if(e.key==='Escape'&&!dlg.open)document.body.classList.remove('big')}
-all('[data-mode]').forEach(b=>b.onclick=()=>{
- if(target&&b.dataset.mode!==mode){
-   modal('Change composition?', '<p>Your guide is locked. Start a new shot to switch to '+b.textContent.trim()+' and set a new square.</p><button class="primary" id="switchMode">Find new shot</button>')
-   $('#switchMode').onclick=()=>{dlg.close();forgetShot();mode=b.dataset.mode;coach=true;grid=true;resetFrame();pick(read());update()}
-   return
- }
- mode=b.dataset.mode;coach=true;grid=true;update()
-})
-all('[data-z]').forEach(b=>b.onclick=()=>{
- zoom=+b.dataset.z;center=zoom===1?middle():point||middle();undo=null;update()
- if(zoom>1)notice('Digital crop · '+zoom+'×')
-})
+document.onkeydown=e=>{if(e.key==='Escape'&&!dlg.open){document.body.classList.remove('big');update()}}
 $('#ratio').onclick=()=>{
- const ratios=[['Original',w/h],['1:1',1],['3:4',.75],['4:3',4/3],['9:16',9/16],['16:9',16/9]]
- modal('Aspect ratio',ratios.map(([l],i)=>'<button data-r="'+i+'">'+l+'</button>').join(' ')+'<p>Changing the aspect ratio resets the crop.</p>')
+ const ratios=[['1:1',1],['3:4',.75],['4:3',4/3],['9:16',9/16],['16:9',16/9],['Original',w/h]]
+ modal('Aspect ratio',ratios.map(([l],i)=>'<button data-r="'+i+'">'+l+'</button>').join('')+'<p>Changes the output shape and resets the crop. Use Wide at the original ratio to include the entire image.</p>')
  all('[data-r]').forEach(b=>b.onclick=()=>{
-   const [label,num]=ratios[b.dataset.r];ratio=num;$('#ratio').textContent=label;resetFrame();center=point||middle()
-   crop=windowFor(w,h,ratio,zoom,center)
-
-   update();dlg.close()
+   const [label,num]=ratios[b.dataset.r];ratio=num;setText('#ratio',label)
+   if(label==='Original'){if(!plan)autoPick();rebuild(0)}else rebuild()
+   dlg.close()
  })
 }
-$('#quick').onclick=$('#auto').onclick=()=>{
- if(undo){({zoom,center}=undo);undo=null}
- else if(point){
-   const next=fit(point,target,base())
-   if(aim(project(point,crop),target,ratio,!!stream,locked).close)return notice('Already aligned')
-   undo={zoom,center};({zoom,center}=next)
-   if(zoom>=2.5)notice('Crop limited to 2.5× to preserve detail')
- }
+function setLight(v){
+ ev=+v
+ all('.choices canvas').forEach(c=>c.style.filter='brightness('+2**ev+')')
  update()
 }
-$('#light').oninput=e=>{ev=+e.target.value;update()}
-$('#zero').onclick=()=>{ev=0;update()}
-let drag
+$('#light').oninput=e=>setLight(e.target.value)
+$('#zero').onclick=()=>setLight(0)
 frame.onpointerdown=e=>{
- if(!w||!e.isPrimary)return
+ if(!w||!e.isPrimary||countJob)return
  frame.setPointerCapture(e.pointerId)
  drag={x:e.clientX,y:e.clientY,rect:frame.getBoundingClientRect(),r:crop}
 }
 frame.onpointermove=e=>{
  if(!drag||!e.isPrimary)return
  const dx=(e.clientX-drag.x)/drag.rect.width,dy=(e.clientY-drag.y)/drag.rect.height
- if(Math.hypot(dx,dy)<.022&&!drag.moved)return
- if(stream){drag.moved=true;return}
- if(!drag.moved&&coach&&point&&!locked&&!$('#mark').hidden){
-   const start=panStart(point,target,drag.r,base(),zoom)
-   zoom=start.zoom;drag.r=start.r
- }
+ if(Math.hypot(dx,dy)<.012&&!drag.moved)return
+ drag.moved=true
+ if(!shot)return
  const r=drag.r
- drag.moved=true;undo=null
- center={x:r.x+r.width*(.5-dx),y:r.y+r.height*(.5-dy)}
- update()
+ crop={...r,x:clamp(r.x-dx/zoom,0,1-r.width),y:clamp(r.y-dy/zoom,0,1-r.height)}
+ viewMoving=true;renderOverlay()
 }
-frame.onpointercancel=()=>drag=null
+frame.onpointercancel=()=>{drag=null;update()}
 frame.onpointerup=e=>{
  if(!drag||!e.isPrimary)return
- if(!drag.moved){
-   if(target){drag=null;notice('Shot locked. Use Find new shot to change it.');return}
-   const r=drag.rect
-   anchor({x:crop.x+crop.width*clamp((e.clientX-r.left)/r.width),y:crop.y+crop.height*clamp((e.clientY-r.top)/r.height)},read())
-   coach=true;undo=null;update()
- }else if(!stream&&crop.width===1&&crop.height===1)notice('Zoom in to drag the crop')
- drag=null
+ const gesture=drag;drag=null
+ if(!gesture.moved){
+   if(shot)return notice('Frame locked. Tap New shot to choose another subject.')
+   const r=gesture.rect
+   installShot({p:{x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height)}})
+ }else update()
 }
 function release(){
+ cancelTimer();stopLevel()
  clearInterval(loop);session++
  if(stream)stream.getTracks().forEach(t=>t.stop())
  stream=null;video.srcObject=null;video.hidden=true
@@ -327,7 +301,7 @@ async function openCamera(side){
    facing=track.getSettings().facingMode||side
    track.onended=()=>{if(session===attempt){back();notice('Camera disconnected')}}
    document.body.classList.add('big')
-   video.style.opacity=1;coach=true;init(video,'Live');notice('Hold still to choose a shot')
+   video.style.opacity=1;init(video,'Live');notice('Hold still for the first frame')
  }catch(e){
    if(attempt!==session)return
    back()
@@ -341,10 +315,16 @@ $('#flip').onclick=()=>openCamera(facing==='environment'?'user':'environment')
 video.onresize=()=>{
  if(!stream||source!==video||!video.videoWidth||!video.videoHeight)return
  if(video.videoWidth===w&&video.videoHeight===h)return
- w=video.videoWidth;h=video.videoHeight;ratio=w/h
- $('#ratio').textContent='Original'
- if(shot)shot.lost=true
- resetFrame();update()
+ const before=outline
+ w=video.videoWidth;h=video.videoHeight;version++
+ if(shot){
+   shot.lost=true
+   const r=windowFor(w,h,ratio,1,{x:before.x+before.width/2,y:before.y+before.height/2})
+   outline=crop=r;zoom=1;viewMoving=true
+   scene=read();plan=planFrames(scene,w/h,ratio,subject,mode)
+   drawPreviews($('aside'),source,plan.proposals,-1)
+ }
+ update()
 }
 window.addEventListener('pagehide',()=>{if(stream)back()})
 document.onvisibilitychange=()=>{if(document.hidden&&stream&&!quiet)back()}
@@ -354,7 +334,7 @@ async function loadFile(file){
  try{
    img.src=url;await img.decode()
    if(!img.naturalWidth)throw Error()
-   init(img,'Imported');notice(target?'Shot locked':'Tap your subject')
+   init(img,'Imported');notice('Drag the photo to fine-tune the frame')
  }catch{notice('Could not read photo. Try a JPEG or PNG.')}
  finally{URL.revokeObjectURL(url)}
 }
@@ -384,6 +364,7 @@ function exportPhoto(){
 }
 async function save(){
  if(quiet||!w)return
+ if(!shot)return notice('Tap a subject or choose AI frame first')
  quiet=true
  try{
    const {blob,size}=await exportPhoto()
@@ -395,7 +376,31 @@ async function save(){
  }catch{notice('Unable to save. Try a smaller image.')}
  finally{quiet=false}
 }
-$('#save').onclick=$('#snap').onclick=save
+let delaySeconds=0,countJob=null
+function cancelTimer(){
+ clearInterval(countJob);countJob=null;$('#countdown').hidden=true
+ $('#snap').setAttribute('aria-label','Capture photo')
+}
+$('#delay').onclick=()=>{
+ cancelTimer()
+ delaySeconds=delaySeconds===0?3:delaySeconds===3?10:0
+ $('#delay').classList.toggle('active',delaySeconds>0)
+ setText('#delay span',delaySeconds?delaySeconds+'s':'')
+ notice(delaySeconds?delaySeconds+' second timer. Tap the shutter again to cancel.':'Timer off')
+}
+$('#save').onclick=save
+$('#snap').onclick=()=>{
+ if(countJob){cancelTimer();return}
+ if(!shot||!delaySeconds)return save()
+ let left=delaySeconds
+ $('#snap').setAttribute('aria-label','Cancel countdown')
+ $('#countdown').hidden=false;setText('#countdown',String(left))
+ countJob=setInterval(()=>{
+   if(dlg.open||!stream||!shot||document.hidden){cancelTimer();return}
+   if(--left===0){cancelTimer();save()}
+   else setText('#countdown',String(left))
+ },1000)
+}
 $('#settings').onclick=()=>{
  modal('Settings',Object.entries({guide:'Show direction prompts',power:'Analyze fewer frames to save power',quality:'Request high resolution on camera start'}).map(([k,v])=>'<label>'+v+'<input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'></label>').join('')+
  '<p>Photos stay on this device. Only these settings are saved.</p><p>'+(offline?'Offline files cached in this browser.':'Offline files unavailable. Keep an internet connection.')+'</p><button id="restore">Load sample photo</button>')
@@ -409,26 +414,172 @@ $('#tips').onclick=()=>{
  if(!w||!crop)return
  const preview=document.createElement('canvas')
  preview.className='tipPhoto'
- preview.width=Math.max(1,Math.round(540*Math.min(ratio,1)))
- preview.height=Math.max(1,Math.round(540*Math.min(1/ratio,1)))
+ preview.width=Math.max(1,Math.round(540*Math.min(shot?ratio:w/h,1)))
+ preview.height=Math.max(1,Math.round(540*Math.min(shot?1/ratio:h/w,1)))
  const draw=c=>c.drawImage(source,w*crop.x,h*crop.y,w*crop.width,h*crop.height,0,0,c.canvas.width,c.canvas.height)
  draw(preview.getContext('2d'))
  preview.style.filter='brightness('+2**ev+')'
  const thumb=document.createElement('canvas')
- thumb.width=Math.max(8,Math.round(160*Math.min(ratio,1)))
- thumb.height=Math.max(8,Math.round(160*Math.min(1/ratio,1)))
+ thumb.width=Math.max(8,Math.round(160*Math.min(shot?ratio:w/h,1)))
+ thumb.height=Math.max(8,Math.round(160*Math.min(shot?1/ratio:h/w,1)))
  const c=thumb.getContext('2d')
  draw(c)
  const pixels=c.getImageData(0,0,thumb.width,thumb.height).data
  if(ev)for(let i=0;i<pixels.length;i++)if(i%4!==3)pixels[i]*=2**ev
  let subject=point&&!shot?.lost&&!shot?.misses?project(point,crop):null
  if(subject&&(subject.x<0||subject.y<0||subject.x>1||subject.y>1))subject=null
- const tips=critique(pixels,thumb.width,thumb.height,subject,target)
+ const tips=critique(pixels,thumb.width,thumb.height,subject,targetFor(subject||middle(),mode))
+ addInsights(tips,pixels,thumb.width,thumb.height)
  modal('Photo tips',tips.map(t=>'<section class="tip"><h3>'+t.title+'</h3><p>'+t.body+'</p></section>').join(''))
  content.prepend(preview)
  dlg.scrollTop=0
 }
-$('#help').onclick=()=>modal('Using Sightline','<h3>One fixed square</h3><p>Sightline picks a subject once using color and contrast. Follow the arrow to bring it inside the green square. If tracking fails, align by eye. Your guide stays fixed. A still photo shows the subject as a white dot.</p><h3>Choose a different shot</h3><p>Press Find new shot, then tap a subject or choose Auto pick. Switching cameras or loading another photo starts a fresh shot. Open Photo tips for a local reading of light, edges and composition.</p><h3>Crop and adjust</h3><p>Auto frame crops toward the guide. Zoom and drag to fine-tune. Zoom is digital. Exposure adjusts image brightness, not the camera sensor. The chart shows dark pixels on the left and bright ones on the right.</p><h3>Save or install</h3><p>Tap the shutter or Save to preview a JPEG without overlays. Live photos use the video resolution. In Safari, use Share and Add to Home Screen to install.</p>')
+
+function previewChoices(){
+ return '<div class="choices">'+labels.map((l,i)=>'<button data-view="'+i+'"><canvas></canvas>'+l+'</button>').join('')+'</div>'
+}
+function compare(photo,raw,objects,note){
+ modal('Choose a frame','<p id="aiNote"></p><div class="choicebar"></div><canvas class="tipPhoto" id="large"></canvas>'+previewChoices()+'<p id="decision"></p><button class="primary" id="use">Use frame</button>')
+ setText('#aiNote',note)
+ let info,ideas,selected
+ function select(i){
+   selected=i
+   drawPreviews(content,photo,ideas.proposals,i)
+   const image=imageCanvas(photo,ideas.proposals[i].rect,540)
+   const large=$('#large')
+   large.width=image.width;large.height=image.height;large.style.filter='brightness('+2**ev+')'
+   large.getContext('2d').drawImage(image,0,0)
+   setText('#decision',(ideas.pick===i?'Suggested · ':'')+['Keep more of the scene around your subject.','Balance subject placement with space for context.','Reduce the background to emphasize your subject.'][i])
+   setText('#use','Use '+labels[i].toLowerCase()+' frame')
+ }
+ function setSubject(obj){
+   info=obj
+   ideas=planFrames(raw,w/h,ratio,info,mode)
+   all('.choicebar button').forEach((b,i)=>b.classList.toggle('active',objects[i]===obj))
+   select(ideas.pick)
+ }
+ const counts={}
+ for(const obj of objects){
+   if(!obj.label)continue
+   const btn=document.createElement('button')
+   counts[obj.label]=(counts[obj.label]||0)+1
+   btn.textContent=obj.label+(counts[obj.label]>1?' '+counts[obj.label]:'')+' · '+Math.round(obj.confidence*100)+'%'
+   btn.onclick=()=>setSubject(obj)
+   $('.choicebar').append(btn)
+ }
+ all('#content [data-view]').forEach(b=>b.onclick=()=>select(+b.dataset.view))
+ setSubject(objects[0])
+ $('#use').onclick=()=>{
+   installShot(info,raw,selected)
+   if(stream)followShot(shot,read())
+   dlg.close()
+   notice('Frame locked')
+ }
+}
+async function aiFrame(){
+ if(!w)return
+ const id=++scanID,v=version
+ const valid=()=>id===scanID&&v===version&&dlg.open&&!!$('#loading')
+ modal('AI frame','<p id="loading">Loading the on-device subject detector…</p><p>The first scan downloads about 20 MB for local detection. Photos stay on your device.</p><button id="basic">Use quick analysis</button>')
+ const quick=msg=>{
+   if(!valid())return
+   const raw=read()
+   compare(imageCanvas(source,whole,960),raw,[{p:salient(...raw)||middle()}],msg)
+ }
+ $('#basic').onclick=()=>quick('Quick analysis uses contrast and color to suggest a subject.')
+ let timeout
+ try{
+   const model=await Promise.race([getDetector(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Loading timeout')),75000)})])
+   if(!valid())return
+   setText('#loading','Looking for a subject…')
+   const photo=imageCanvas(source,whole,960),raw=read()
+   const objects=normalizeDetections(await model.detect(photo,8,.38),photo.width,photo.height)
+   if(!valid())return
+   if(!objects.length)return quick('No confident object match. These suggestions use local color and contrast.')
+   compare(photo,raw,objects,'COCO-SSD found '+objects.length+(objects.length===1?' subject.':' subjects. Pick one to recompose.')+' Percentages show detection confidence.')
+ }catch(e){
+   console.warn('Subject detection unavailable',e)
+   quick('AI is unavailable. These crops use local color and contrast. You can retry with AI frame.')
+ }finally{clearTimeout(timeout)}
+}
+$('#ai').onclick=$('#quickAI').onclick=aiFrame
+
+function addInsights(tips,d,a,b){
+ const {level,diagonal}=sceneLines(d,a,b)
+ const effective=Math.sqrt((w*h)/(w*h*crop.width*crop.height))
+ if(effective>1.85)tips.push({title:'Keep more detail',body:'This crop uses '+Math.round(100*crop.width*crop.height)+'% of the source pixels. Try Wide, or move closer and shoot again at 1×.'})
+ if(level){
+   const tilt=Math.abs(level.angle)
+   tips.push({title:'Check the horizon',body:tilt>1?'A long edge slopes '+tilt+'° '+(level.angle>0?'down':'up')+' to the right. If it is the horizon, level the camera until it looks horizontal.':'A strong horizontal edge looks level. Keep it away from the center unless you want a reflection or symmetry.'})
+ }
+ if(diagonal)tips.push({title:'Follow the diagonal',body:'A line slopes '+(diagonal.angle>0?'down':'up')+' to the right. Try shifting sideways so it leads from a corner toward your subject.'})
+ if(!subject?.bounds||shot?.lost||shot?.misses)return
+ const r=subject.bounds,dx=point.x-subject.p.x,dy=point.y-subject.p.y
+ const before=project({x:r.x+dx,y:r.y+dy},crop),after=project({x:r.x+r.width+dx,y:r.y+r.height+dy},crop)
+ const cut=Math.min(before.x,before.y,1-after.x,1-after.y)<.015
+ const person=subject.label==='person'
+ const size=Math.max(after.y-before.y,after.x-before.x)
+ let body=cut?'The detected outline touches the crop. Try Wide or step back to give it room.':person?'Try keeping the camera at chest height for a standing portrait. Watch the top margin and leave room in the direction of the gaze.':'Try lowering your camera to the height of the subject to separate its outline from the ground.'
+ if(size<.27)body+=' For a closer view, move nearer or try an optical telephoto lens in the native camera. Digital zoom here crops pixels.'
+ tips.unshift({title:person?'Portrait framing':'Subject placement',body})
+}
+function setLevel(angle,caption){
+ $('#spirit span').style.transform='rotate('+angle+'deg)'
+ setText('#spirit output',caption)
+ $('#spirit').hidden=false
+}
+function stopLevel(){
+ levelOn=false;window.removeEventListener('deviceorientation',tilt)
+ $('#level').setAttribute('aria-pressed','false');$('#spirit').hidden=true
+}
+let smoothAngle=null
+function tilt(e){
+ if(!levelOn||e.beta==null||e.gamma==null)return
+ const rad=Math.PI/180
+ const x=Math.sin(e.gamma*rad)*Math.cos(e.beta*rad),y=Math.sin(e.beta*rad)
+ if(Math.hypot(x,y)<.14)return
+ const theta=Math.atan2(x,y)/rad+(screen.orientation?.angle??window.orientation??0)
+ const norm=((theta%180)+270)%180-90
+ smoothAngle=smoothAngle==null?norm:.75*smoothAngle+.25*norm
+ const value=Math.round(smoothAngle)
+ setLevel(-value,Math.abs(value)<=1?'Level':Math.abs(value)+'° tilt')
+}
+$('#level').onclick=async()=>{
+ if(levelOn)return stopLevel()
+ levelOn=true;smoothAngle=null;$('#level').setAttribute('aria-pressed','true')
+ const estimate=()=>{
+   if(!levelOn||smoothAngle!=null)return
+   const line=sceneLines(...read()).level
+   setLevel(line?.angle||0,line?'Edge · '+line.angle+'°':'Level reference')
+ }
+ if(!stream)return estimate()
+ try{
+   if(window.DeviceOrientationEvent?.requestPermission&&await DeviceOrientationEvent.requestPermission()!=='granted')return estimate()
+   if(!levelOn)return
+   window.addEventListener('deviceorientation',tilt)
+   setTimeout(estimate,800)
+ }catch{estimate()}
+}
+function controls(){
+ modal('Shot controls','<div class="choicebar">'+Object.keys(ruleNames).map(m=>'<button data-mode="'+m+'">'+ruleNames[m]+'</button>').join('')+'</div>'+previewChoices()+'<p>Exposure <span id="amount"></span></p><div class="slider"><input id="adjustLight" aria-label="Photo brightness" type="range" min="-2" max="2" step=".1"></div><button id="restoreCrop">Auto frame</button> <button class="primary" id="done">Done</button>')
+ function refresh(){
+   all('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode))
+   if(plan)drawPreviews(content,source,plan.proposals,choice)
+   else $('#content .choices').hidden=true
+   $('#adjustLight').value=ev;$('#adjustLight').style.setProperty('--pos',(ev+2)*25+'%')
+   setText('#amount',ev.toFixed(1)+' EV')
+ }
+ all('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;grid=true;if(!plan)autoPick();else rebuild();$('#content .choices').hidden=false;refresh()})
+ all('#content [data-view]').forEach(b=>b.onclick=()=>{choose(+b.dataset.view);refresh()})
+ $('#restoreCrop').onclick=()=>{$('#auto').click();$('#content .choices').hidden=false;refresh()}
+ $('#adjustLight').oninput=e=>{setLight(e.target.value);setText('#amount',ev.toFixed(1)+' EV');e.target.style.setProperty('--pos',(ev+2)*25+'%')}
+ $('#done').onclick=()=>dlg.close()
+ refresh()
+}
+$('#rule').onclick=$('#adjust').onclick=controls
+$('#help').onclick=()=>modal('Using Sightline','<h3>One large frame</h3><p>The bright area inside the corners is your final crop. Drag the image or choose a zoom. Choose New shot to clear the lock, then tap a subject. In camera mode, tap the timer to cycle through 3 seconds, 10 seconds and off. For an uncropped photo choose Original in the aspect menu.</p><h3>AI frame</h3><p>Choose a detected subject and compare three crops before applying one. A trained detector recognizes common objects. Local rules evaluate margins, edges and subject placement. If detection fails, color and contrast guide the crop.</p><h3>Line up the shot</h3><p>In the camera, follow the arrow to return the subject to its chosen position. The box stays locked. The level uses motion sensors when permitted, otherwise a line estimate or a horizontal reference. Photo tips explains what to look at.</p><h3>Quality and privacy</h3><p>Zoom and brightness are digital. Live photos use video resolution. For more detail, import an original from Camera. JPEG exports are capped at 12 MP and 4096 pixels per side. AI frame downloads TensorFlow.js from jsDelivr and COCO-SSD weights from Google. No photos are sent.</p>')
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async r=>{
  offline=r.active?.scriptURL===new URL('sw.js',location.href).href&&!!await caches.match('./peak.jpg')
 }).catch(()=>{})
+if(sample.complete&&sample.naturalWidth)init(sample,kind)
+else sample.onload=()=>{if(source===sample)init(sample,'Sample photo')}

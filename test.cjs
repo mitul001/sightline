@@ -65,3 +65,25 @@ assert.match(tips[1].title,/right/)
 assert.match(tips[2].body,/right/)
 assert.match(critique(scene.fill(0),96,96,null,null)[0].title,/shadow/)
 console.log('Stable tracking, persistent loss and scene-specific advice passed')
+const {planFrames,normalizeDetections,sceneLines}=vm.runInNewContext(
+ fs.readFileSync('vision.js','utf8')+'\n'+fs.readFileSync('scout.js','utf8')+';({planFrames,normalizeDetections,sceneLines})')
+const fake=normalizeDetections([{class:'person',bbox:[48,12,26,58],score:.91}],128,96)[0]
+const frameData=img(62)
+for(const format of [.5625,.75,1,4/3,16/9]){
+ for(const sourceRatio of [.5625,1,4/3,16/9]){
+  const result=planFrames(frameData,sourceRatio,format,fake,'thirds')
+  assert(result.pick>=0&&result.pick<=2)
+  for(const {rect:r} of result.proposals){
+    assert(r.x>=0&&r.y>=0&&r.x+r.width<=1.000001&&r.y+r.height<=1.000001)
+    assert(Math.abs(r.width*sourceRatio/r.height-format)<.00001)
+    const pt=project(fake.p,r)
+    assert(pt.x>=0&&pt.y>=0&&pt.x<=1&&pt.y<=1)
+    if(r.height>=fake.bounds.height+.05)assert(r.y<=fake.bounds.y+.00001&&r.y+r.height>=fake.bounds.y+fake.bounds.height-.00001)
+  }
+ }
+}
+const sky=new Uint8Array(128*96*4)
+assert.equal(sceneLines(sky,128,96).level,null)
+sky.fill(220,0,128*48*4)
+assert.equal(sceneLines(sky,128,96).level.angle,0)
+console.log('All crop shapes, person bounds, blank frame and horizon passed')

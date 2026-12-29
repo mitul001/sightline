@@ -1,12 +1,12 @@
-const cacheName='sightline-3'
-const assets=['./','./index.html','./app.js?v=3','./vision.js?v=3','./style.css?v=3','./icons.js','./icon.png','./icon.svg','./peak.jpg','./app.webmanifest']
+const cacheName='sightline-4.0'
+const assets=['./','./index.html','./app.js?v=4.0','./vision.js?v=4.0','./style.css?v=4.0','./scout.js?v=4.0','./icons.js?v=4.0','./icon.png','./icon.svg','./peak.jpg','./app.webmanifest']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(assets.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))
  await self.skipWaiting()
 })()))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
- for(const k of await caches.keys())if(k.startsWith('sightline-')&&k!==cacheName)await caches.delete(k)
+ for(const k of await caches.keys())if(k.startsWith('sightline-')&&k!==cacheName&&!k.startsWith('sightline-model-'))await caches.delete(k)
  await self.clients.claim()
 })()))
 self.addEventListener('fetch',e=>{
@@ -18,5 +18,18 @@ self.addEventListener('fetch',e=>{
      try{return await fetch(e.request)}catch{if(cached)return cached}
    }
    return cached||fetch(e.request)
+ })())
+})
+// The optional model is never part of the initial install.
+self.addEventListener('fetch',e=>{
+ const url=e.request.url
+ if(e.request.method!=='GET'||!['https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/','https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/','https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/','https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/'].some(prefix=>url.startsWith(prefix)))return
+ e.respondWith((async()=>{
+   const cache=await caches.open('sightline-model-ssd-1')
+   const saved=await cache.match(e.request)
+   if(saved)return saved
+   const response=await fetch(e.request)
+   if(response.ok||response.type==='opaque')await cache.put(e.request,response.clone()).catch(()=>{})
+   return response
  })())
 })
