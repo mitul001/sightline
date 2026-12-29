@@ -8,4 +8,4 @@ The app uses local color and contrast analysis and patch tracking. It does not u
 
 ## Development
 
-Serve the root with a static web server on localhost or HTTPS. Run `node test.cjs` for the geometry and tracking checks. GitHub Pages publishes from main at the repository root. Bump the cache version in sw.js when updating cached assets.
+Serve the root with a static web server on localhost or HTTPS. Run `node test.cjs` for the geometry and tracking checks. GitHub Pages publishes the root of the `gh-pages` branch. To release changes, run the checks on `main` and fast-forward `gh-pages` to the tested commit. Bump the cache version in sw.js when updating cached assets.
